@@ -232,6 +232,10 @@ namespace CustomOutfits
                 }
                 catch { return false; }
             }
+            // tiny placeholders for a texture the game does not have (a material the mod made up, like the 112-byte ArmAcc_ALBM of
+            // "Jill Valentine Sporty" that hides the arm piece): there is no game texture to keep, and a texture the game cannot
+            // find kept the whole material from loading. They become the same 16x16 transparent texture as the blank ones.
+            var transparentVirt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var copied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // copies a mod file (all its versions) to dstVirt (without version); a texture also takes its
             // high-resolution copy from streaming/ along
@@ -250,7 +254,7 @@ namespace CustomOutfits
                         string path = Os(outRoot, natives, dst + ver);
                         Directory.CreateDirectory(Path.GetDirectoryName(path));
                         // a blank placeholder (see BlankPlaceholder) is written again as a valid 16x16 transparent texture
-                        if (BlankPlaceholder(f) && int.TryParse(ver.TrimStart('.'), out int tv))
+                        if ((BlankPlaceholder(f) || transparentVirt.Contains(virt)) && int.TryParse(ver.TrimStart('.'), out int tv))
                             File.WriteAllBytes(path, Tex.Build(new byte[16 * 16 * 4], 16, 16, tv, true));
                         else File.Copy(Os(modRoot, f.Natives, f.Rel), path, true);
                     }
@@ -271,7 +275,12 @@ namespace CustomOutfits
                     string lp = p.ToLowerInvariant();
                     if (BaseHas(lp)) return Regex.IsMatch(baseVirt[lp][0].Rel, @"\.tex\.\d+$", RegexOptions.IgnoreCase) ? BaseCustom(menu, p) : null;
                     if (!Has(lp) || !Regex.IsMatch(byVirt[lp][0].Rel, @"\.tex\.\d+$", RegexOptions.IgnoreCase)) return null;
-                    return byVirt[lp].All(f => IsPlaceholder(f) && !BlankPlaceholder(f)) ? null : CustomOf(menu, p);
+                    if (byVirt[lp].All(f => IsPlaceholder(f) && !BlankPlaceholder(f)))
+                    {
+                        if (paks.ExistsAny($"natives/stm/{p}.{TexVer}") || paks.ExistsAny($"natives/stm/streaming/{p}.{TexVer}")) return null;
+                        transparentVirt.Add(lp);
+                    }
+                    return CustomOf(menu, p);
                 };
 
                 var byPart = new Dictionary<string, List<Variant>>();
