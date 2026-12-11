@@ -353,7 +353,15 @@ namespace CustomOutfits
                     if (dry) return;
                     string dst = OsPath(outRoot, natives, newVirtBase, rel.ToLowerInvariant());
                     Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                    File.Copy(OsPath(modRoot, natives, virtGroup, rel), dst, true);
+                    string src = OsPath(modRoot, natives, virtGroup, rel);
+                    if (Regex.IsMatch(rel, @"\.mesh\.1808312334$", RegexOptions.IgnoreCase))
+                    {
+                        // meshes with per-bone bounding boxes missing vanish at some camera angles: completed here
+                        int added = Mesh.CopyFixed(src, dst);
+                        if (added > 0)
+                            report.Warnings.Add($"{character} {PosixBase(rel)}: the mod's mesh was missing {added} bone bounding box(es); added (otherwise the outfit vanishes at some camera angles).");
+                    }
+                    else File.Copy(src, dst, true);
                 }
                 foreach (var rel in main)
                     if (!Regex.IsMatch(rel, @"\.mdf2\.\d+$", RegexOptions.IgnoreCase))
