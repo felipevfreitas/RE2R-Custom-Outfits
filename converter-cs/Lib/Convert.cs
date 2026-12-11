@@ -180,13 +180,25 @@ namespace CustomOutfits
         private static string OsPath(string root, params string[] parts) =>
             Path.Combine(new[] { root }.Concat(parts.Select(x => x.Replace('/', Path.DirectorySeparatorChar))).ToArray());
 
+        // where a file the mod keeps outside the character folder goes, inside the outfit folder: _x/<6-char hash of its folder>/<name>.
+        // (Was _ext/<full original path>: "CR-AW BDSM Nekomusume" ported from RE3 has textures 9 folders deep, and the path in the
+        // temp folder and in the game passed the 260-character limit of Windows: "Could not find a part of the path", 2026-12-10.)
+        private static string ExtRel(string lp)
+        {
+            int cut = lp.LastIndexOf('/');
+            string dir = cut < 0 ? "" : lp.Substring(0, cut), name = lp.Substring(cut + 1);
+            uint h = 2166136261;
+            foreach (char c in dir) { h ^= c; h *= 16777619; }
+            return $"_x/{h & 0xFFFFFF:x6}/{name}";
+        }
+
         // custom textures referenced by an mdf2 (the script loads them before applying the material)
         private static List<string> CustomTextures(byte[] mdf)
         {
             var set = new HashSet<string>();
             foreach (var m in Mdf2.Parse(mdf))
                 foreach (var t in m.Textures)
-                    if (t.Path.StartsWith("custom_outfits/", StringComparison.OrdinalIgnoreCase)) set.Add(t.Path.ToLowerInvariant());
+                    if (t.Path.StartsWith("custom_outfits/", StringComparison.OrdinalIgnoreCase) && t.Path.EndsWith(".tex", StringComparison.OrdinalIgnoreCase)) set.Add(t.Path.ToLowerInvariant());
             var list = set.ToList();
             list.Sort(StringComparer.Ordinal);
             return list;
@@ -215,13 +227,14 @@ namespace CustomOutfits
                 .Distinct().OrderBy(g => g, StringComparer.Ordinal).ToList();
             var paks = Paks(gameDir);
             var report = new ConvertReport();
-            // every .tex in the mod: virtual path (lowercase, no version) -> (natives folder, file path relative to it)
+            // every .tex (and .mmtr master material, .rtex record texture: mods ported from RE3 bring their own) in the mod:
+            // virtual path (lowercase, no version) -> (natives folder, file path relative to it)
             var extTex = new Dictionary<string, List<(string Natives, string Rel)>>(StringComparer.OrdinalIgnoreCase);
             foreach (var pl in Platforms)
                 foreach (var natives in new[] { $"natives/{pl}", $"natives/{pl}/streaming" })
                     foreach (var rel in ListFiles(OsPath(modRoot, natives)))
                     {
-                        if (!Regex.IsMatch(rel, @"\.tex\.\d+$", RegexOptions.IgnoreCase)) continue;
+                        if (!Regex.IsMatch(rel, @"\.(tex|mmtr|rtex)\.\d+$", RegexOptions.IgnoreCase)) continue;
                         if (!natives.EndsWith("/streaming") && rel.StartsWith("streaming/", StringComparison.OrdinalIgnoreCase)) continue;
                         string key = StripVer(rel).ToLowerInvariant();
                         if (!extTex.TryGetValue(key, out var l)) extTex[key] = l = new List<(string, string)>();
@@ -297,14 +310,23 @@ namespace CustomOutfits
                     if (absentTex.TryGetValue(lp, out var r)) return r;
                     return absentTex[lp] = !TexVers.Any(ver => paks.ExistsAny($"natives/x64/{lp}.{ver}") || paks.ExistsAny($"natives/x64/streaming/{lp}.{ver}"));
                 }
+                // record textures (.rtex: render targets of the blood/dirt effects) the mod brings and the game lacks keep their path
+                // (the game may tie them to it) and go in the package as they are; their names (escape/.../pl2000_body.rtex) are the RE3
+                // port's own, so no game file is replaced
+                var rtexKeep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 Func<string, string> mapFn = p =>
                 {
                     string lp = p.ToLowerInvariant();
+                    if (lp.EndsWith(".rtex"))
+                    {
+                        if (extTex.TryGetValue(lp, out var rf) && !rf.Any(x => paks.ExistsAny($"natives/x64/{x.Rel}"))) rtexKeep.Add(lp);
+                        return null;
+                    }
                     if (remap.TryGetValue(lp, out var np)) return np;
                     if (extTex.ContainsKey(lp) && !lp.StartsWith(virtGroup + "/"))
                     {
                         extUsed.Add(lp);
-                        return $"{newVirtBase}/_ext/{lp}";
+                        return $"{newVirtBase}/{ExtRel(lp)}";
                     }
                     if (lp.EndsWith(".tex") && !lp.StartsWith("custom_outfits/") && !lp.StartsWith("systems/") && AbsentFromGame(lp))
                     {
@@ -312,6 +334,15 @@ namespace CustomOutfits
                         return NeutralTexture(lp);
                     }
                     return null;
+                };
+                // master materials the mod brings (RE3 ports: the RE2 game has no Record_Player_Cloth_RE3.mmtr; without it the
+                // material never gets ready and the outfit "does not load", 2026-12-10): copied like the textures above
+                Func<string, string> mmtrFn = p =>
+                {
+                    string lp = p.ToLowerInvariant();
+                    if (!extTex.ContainsKey(lp) || lp.StartsWith(virtGroup + "/")) return null;
+                    extUsed.Add(lp);
+                    return $"{newVirtBase}/{ExtRel(lp)}";
                 };
 
                 // copy every file that isn't an mdf2 (mesh, tex, chain...) keeping its subfolder
@@ -391,7 +422,7 @@ namespace CustomOutfits
                     dlcSwapped.Clear();
                     foreach (var m in mdfs)
                     {
-                        rewritten.Add((m.Plat, m.Ver, Mdf2.RewriteTexturePaths(m.Buf, mapFn, out int ch)));
+                        rewritten.Add((m.Plat, m.Ver, Mdf2.RewriteTexturePaths(m.Buf, mapFn, out int ch, mmtrFn)));
                         changed = Math.Max(changed, ch);
                     }
 
@@ -474,7 +505,17 @@ namespace CustomOutfits
                     {
                         report.Copied++;
                         if (dry) continue;
-                        string dst = OsPath(outRoot, natives, newVirtBase, "_ext", rel.ToLowerInvariant());
+                        string dst = OsPath(outRoot, natives, newVirtBase, ExtRel(key) + rel.Substring(StripVer(rel).Length));
+                        Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                        File.Copy(OsPath(modRoot, natives, rel), dst, true);
+                    }
+
+                foreach (var key in rtexKeep.OrderBy(k => k, StringComparer.Ordinal))
+                    foreach (var (natives, rel) in extTex[key])
+                    {
+                        report.Copied++;
+                        if (dry) continue;
+                        string dst = OsPath(outRoot, natives, rel.ToLowerInvariant());
                         Directory.CreateDirectory(Path.GetDirectoryName(dst));
                         File.Copy(OsPath(modRoot, natives, rel), dst, true);
                     }

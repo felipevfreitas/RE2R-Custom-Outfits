@@ -25,6 +25,7 @@ namespace CustomOutfits
     {
         public string Name;
         public string Mmtr;
+        public int MmtrPtrPos;
         public List<MdfTexture> Textures = new List<MdfTexture>();
     }
 
@@ -95,7 +96,7 @@ namespace CustomOutfits
                 int o = 0x10 + i * L.Mat;
                 int texCount = (int)BitConverter.ToUInt32(b, o + 0x14);
                 long texHdrOff = U64(b, o + L.TexHdr);
-                var m = new MdfMaterial { Name = ReadStr16(b, U64(b, o)), Mmtr = ReadStr16(b, U64(b, o + L.Mmtr)) };
+                var m = new MdfMaterial { Name = ReadStr16(b, U64(b, o)), Mmtr = ReadStr16(b, U64(b, o + L.Mmtr)), MmtrPtrPos = o + L.Mmtr };
                 for (int t = 0; t < texCount; t++)
                 {
                     int hp = (int)(texHdrOff + t * L.Tex);
@@ -111,34 +112,42 @@ namespace CustomOutfits
             return mats;
         }
 
-        /// <summary>map(path) returns the new path, or null to keep it.</summary>
-        public static byte[] RewriteTexturePaths(byte[] buf, Func<string, string> map, out int changed)
+        /// <summary>map(path) returns the new path, or null to keep it. mmtrMap (optional): the same for the master material
+        /// of each material (mods ported from RE3 bring their own, e.g. MasterMaterial/Master/Record_Player_Cloth_RE3.mmtr).</summary>
+        public static byte[] RewriteTexturePaths(byte[] buf, Func<string, string> map, out int changed, Func<string, string> mmtrMap = null)
         {
             var mats = Parse(buf);
             var output = (byte[])buf.Clone();
             var added = new Dictionary<string, long>();
             var extra = new List<byte[]>();
-            changed = 0;
+            int n = 0;
             long size = buf.Length;
             if (size % 2 != 0) { extra.Add(new byte[1]); size += 1; } // UTF-16 strings at even offsets
+            void Point(int ptrPos, string np)
+            {
+                if (!added.TryGetValue(np, out long off))
+                {
+                    off = size;
+                    byte[] s = Encoding.Unicode.GetBytes(np + "\0");
+                    extra.Add(s);
+                    size += s.Length;
+                    added[np] = off;
+                }
+                Array.Copy(BitConverter.GetBytes((ulong)off), 0, output, ptrPos, 8);
+                n++;
+            }
             foreach (var m in mats)
             {
+                string nm = mmtrMap?.Invoke(m.Mmtr);
+                if (nm != null && nm != m.Mmtr) Point(m.MmtrPtrPos, nm);
                 foreach (var t in m.Textures)
                 {
                     string np = map(t.Path);
                     if (np == null || np == t.Path) continue;
-                    if (!added.TryGetValue(np, out long off))
-                    {
-                        off = size;
-                        byte[] s = Encoding.Unicode.GetBytes(np + "\0");
-                        extra.Add(s);
-                        size += s.Length;
-                        added[np] = off;
-                    }
-                    Array.Copy(BitConverter.GetBytes((ulong)off), 0, output, t.PathPtrPos, 8);
-                    changed++;
+                    Point(t.PathPtrPos, np);
                 }
             }
+            changed = n;
             using (var ms = new MemoryStream((int)size))
             {
                 ms.Write(output, 0, output.Length);
