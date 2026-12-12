@@ -245,6 +245,8 @@ namespace CustomOutfits
             // find kept the whole material from loading. They become the same 16x16 transparent texture as the blank ones.
             var transparentVirt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var copied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var texFixed = new List<string>(); // textures with a broken header, fixed while copying (TexFix)
+            var meshFixed = new List<string>(); // meshes missing per-bone bounding boxes, completed while copying (Mesh)
             // copies a mod file (all its versions) to dstVirt (without version); a texture also takes its
             // high-resolution copy from streaming/ along
             void CopyTo(string virt, string dstVirt)
@@ -264,11 +266,57 @@ namespace CustomOutfits
                         // a blank placeholder (see BlankPlaceholder) is written again as a valid 16x16 transparent texture
                         if ((BlankPlaceholder(f) || transparentVirt.Contains(virt)) && int.TryParse(ver.TrimStart('.'), out int tv))
                             File.WriteAllBytes(path, Tex.Build(new byte[16 * 16 * 4], 16, 16, tv, true));
-                        else File.Copy(Os(modRoot, f.Natives, f.Rel), path, true);
+                        else if (Regex.IsMatch(path, @"\.mesh\.1902042334$", RegexOptions.IgnoreCase))
+                        {
+                            // same per-bone box gap as the RE2 meshes (the body vanishes at some camera angles), see Mesh
+                            int added = Mesh.CopyFixed(Os(modRoot, f.Natives, f.Rel), path);
+                            if (added > 0) meshFixed.Add($"{Path.GetFileName(StripVer(f.Rel))} ({added})");
+                        }
+                        else if (TexFix.CopyFixed(Os(modRoot, f.Natives, f.Rel), path) is string what)
+                            texFixed.Add($"{Path.GetFileName(StripVer(f.Rel))} ({what})");
                     }
                 }
             }
             void CopyMod(string menu, string virt) => CopyTo(virt, CustomOf(menu, virt));
+
+            // Record textures (.rtex: render targets the game draws into, like the face's pressure map) the mod brings under a
+            // folder of its own (escape/character/player/wap100/pl2001/mesh/pl2001_rtt.rtex in "Jill The Girl in Red"): the game
+            // only fills its own path, so the copy never got ready and the face never showed (2026-12-11, confirmed in game).
+            // When the game has the same file under one of its character folders, the material points there; otherwise the
+            // file goes in the package at its original path (like RE2's Converter), the game may tie it to that path.
+            var rtexMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string GameRtex(string lp)
+            {
+                if (rtexMap.TryGetValue(lp, out var known)) return known;
+                string found = null;
+                var mod = byVirt[lp];
+                string ver = Path.GetFileName(mod[0].Rel).Substring(Path.GetFileName(StripVer(mod[0].Rel)).Length);
+                if (!paks.ExistsAny($"natives/stm/{lp}{ver}"))
+                {
+                    byte[] mine = File.ReadAllBytes(Os(modRoot, mod[0].Natives, mod[0].Rel));
+                    var seg = lp.Split('/');
+                    if (seg.Length > 4 && seg[0] == "escape" && seg[1] == "character" && seg[2] == "player")
+                        foreach (var g in Models.Select(m => m.Group).Distinct())
+                        {
+                            if (g == seg[3]) continue;
+                            seg[3] = g;
+                            string cand = string.Join("/", seg);
+                            var game = paks.ReadAny($"natives/stm/{cand}{ver}");
+                            if (game != null && game.AsSpan().SequenceEqual(mine)) { found = cand; break; }
+                        }
+                    if (found == null)
+                        foreach (var f in mod)
+                        {
+                            if (!copied.Add(f.Natives.ToLowerInvariant() + "|" + f.Rel.ToLowerInvariant())) continue;
+                            report.Copied++;
+                            if (dry) continue;
+                            string path = Os(outRoot, f.Natives.ToLowerInvariant(), f.Rel.ToLowerInvariant());
+                            Directory.CreateDirectory(Path.GetDirectoryName(path));
+                            File.Copy(Os(modRoot, f.Natives, f.Rel), path, true);
+                        }
+                }
+                return rtexMap[lp] = found;
+            }
 
             foreach (var menu in Models.Select(m => m.Menu).Distinct())
             {
@@ -281,6 +329,7 @@ namespace CustomOutfits
                 Func<string, string> mapFn = p =>
                 {
                     string lp = p.ToLowerInvariant();
+                    if (lp.EndsWith(".rtex") && Has(lp)) return GameRtex(lp);
                     if (BaseHas(lp)) return Regex.IsMatch(baseVirt[lp][0].Rel, @"\.tex\.\d+$", RegexOptions.IgnoreCase) ? BaseCustom(menu, p) : null;
                     if (!Has(lp) || !Regex.IsMatch(byVirt[lp][0].Rel, @"\.tex\.\d+$", RegexOptions.IgnoreCase)) return null;
                     if (byVirt[lp].All(f => IsPlaceholder(f) && !BlankPlaceholder(f)))
@@ -581,6 +630,10 @@ namespace CustomOutfits
             // Files of character folders that no costume of the game uses (pl2940 is the Extras model viewer's model, pl2098 and the
             // like are dead materials) are left out on purpose: the costume system can't swap them, and keeping them would mean replacing
             // game files, which Wardrobe never does (two converted mods would overwrite each other's copy, Fluffy refuses it).
+            if (meshFixed.Count > 0)
+                report.Warnings.Add($"{meshFixed.Count} mesh(es) of the mod were missing bone bounding boxes; added (otherwise the outfit vanishes at some camera angles): {string.Join(", ", meshFixed)}.");
+            if (texFixed.Count > 0)
+                report.Warnings.Add($"{texFixed.Count} texture(s) of the mod had a broken header (the game crashes loading them); fixed: {string.Join(", ", texFixed)}.");
             return report;
         }
 

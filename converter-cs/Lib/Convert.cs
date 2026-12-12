@@ -349,6 +349,7 @@ namespace CustomOutfits
 
                 // copy every file that isn't an mdf2 (mesh, tex, chain...) keeping its subfolder
                 // (each file stays in the platform folder it came from: x64 = non-RT, stm = RT)
+                var texFixed = new List<string>(); // textures with a broken header, fixed while copying (TexFix)
                 void Copy(string natives, string rel)
                 {
                     report.Copied++;
@@ -363,7 +364,7 @@ namespace CustomOutfits
                         if (added > 0)
                             report.Warnings.Add($"{character} {PosixBase(rel)}: the mod's mesh was missing {added} bone bounding box(es); added (otherwise the outfit vanishes at some camera angles).");
                     }
-                    else File.Copy(src, dst, true);
+                    else if (TexFix.CopyFixed(src, dst) is string fixedTex) texFixed.Add($"{PosixBase(rel)} ({fixedTex})");
                 }
                 foreach (var rel in main)
                     if (!Regex.IsMatch(rel, @"\.mdf2\.\d+$", RegexOptions.IgnoreCase))
@@ -545,8 +546,10 @@ namespace CustomOutfits
                         if (dry) continue;
                         string dst = OsPath(outRoot, natives, newVirtBase, ExtRel(key) + rel.Substring(StripVer(rel).Length));
                         Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                        File.Copy(OsPath(modRoot, natives, rel), dst, true);
+                        if (TexFix.CopyFixed(OsPath(modRoot, natives, rel), dst) is string fixedTex) texFixed.Add($"{PosixBase(rel)} ({fixedTex})");
                     }
+                if (texFixed.Count > 0)
+                    report.Warnings.Add($"{character}: {texFixed.Count} texture(s) of the mod had a broken header (the game crashes loading them); fixed: {string.Join(", ", texFixed)}.");
 
                 foreach (var key in rtexKeep.OrderBy(k => k, StringComparer.Ordinal))
                     foreach (var (natives, rel) in extTex[key])

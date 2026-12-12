@@ -3,10 +3,12 @@ using System.IO;
 
 namespace CustomOutfits
 {
-    // RE2 non-RT meshes (.mesh.1808312334): fixes of the mod's own mesh files while copying them.
+    // Non-RT meshes (RE2 .mesh.1808312334, RE3 .mesh.1902042334: same header layout): fixes of the mod's own mesh files
+    // while copying them.
     public static class Mesh
     {
-        // Some meshes (seen in mods ported from RE3: CR-AW Nekomusume body 135/136, hair 26/27) have fewer per-bone bounding
+        // Some meshes (CR-AW Nekomusume, ported from RE3: body 135/136, hair 26/27; RE3 "Jill The Girl in Red": body pl2900 and
+        // pl2800 135/136, likely where the Nekomusume body came from) have fewer per-bone bounding
         // boxes than bones in the skin map. The game reads garbage as the box of the missing bone and culls the mesh: the
         // body vanishes at some camera angles (2026-12-11, fix confirmed in game).
         // Layout: header @0x30 -> bones section (u32 count, u32 mapCount, ...); header @0x48 -> boxes section
