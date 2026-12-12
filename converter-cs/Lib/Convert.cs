@@ -384,10 +384,12 @@ namespace CustomOutfits
                 foreach (var d in dirs.OrderBy(d => d, StringComparer.Ordinal))
                 {
                     string folder = PosixBase(d);
-                    if (!Regex.IsMatch(folder, @"^pl\d{4}(_\d+)?$", RegexOptions.IgnoreCase)) continue;
                     var own = main.Where(r => PosixDir(r) == d)
                         .Select(r => Regex.Match(PosixBase(r), @"^(pl\d{4}(?:_\d+)?)\.(?:mdf2|mesh)\.\d+$", RegexOptions.IgnoreCase))
                         .Where(m => m.Success).Select(m => m.Groups[1].Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    // a folder of the mod's own name (Claire Elegant Dress: pl100O, letter O, linked to costume c by the mod's
+                    // prefab) counts when it holds part files (pl1000.mdf2/.mesh); before, it was skipped and the body lost
+                    if (!Regex.IsMatch(folder, @"^pl\d{4}(_\d+)?$", RegexOptions.IgnoreCase) && own.Count == 0) continue;
                     // (a folder can hold more than one: pl1099/pl1099.mdf2 is the default face, pl1099/pl1000.mdf2 the body of costume c)
                     if (own.Count == 0) units.Add((d, folder));
                     else foreach (var n in own) if (PartOf(n, groupNum) != null) units.Add((d, n));
