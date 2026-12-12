@@ -634,8 +634,8 @@ namespace CustomOutfits
         // First screen: the cover of each game. The program reads original game files (materials the mod doesn't ship,
         // story stages), so picking a game makes sure its folder is known: the saved one, else found through Steam, else
         // asked for. Then its costume DLCs are checked, and only mods of that game are accepted.
-        private static readonly string[] Games = { "re2", "re3" };                          // supported
-        private static readonly string[] AllGames = { "re2", "re3", "re4", "re9" };         // on the picker (re4, re9: coming)
+        private static readonly string[] Games = { "re2", "re3", "re4" };                   // supported
+        private static readonly string[] AllGames = { "re2", "re3", "re4", "re9" };         // on the picker (re9: coming)
         private readonly Dictionary<string, string> _gameDirs = new Dictionary<string, string>();
         private string _game;                                                               // the chosen game (null on the picker)
         private string _build;                                                              // its version: "rt", "nonrt" or null (unknown)
@@ -816,6 +816,7 @@ namespace CustomOutfits
             TopCover.Source = Cover(_game, false);
             TopGame.Text = Core.GameNames[_game];
             BuildText.Text = _build == null ? "version unknown" : GameBuilds.Name(_build);
+            BuildChip.Visibility = _game == "re4" ? Visibility.Collapsed : Visibility.Visible; // (RE4 has one version only)
             BuildChip.ToolTip = _build == null
                 ? "The converter could not tell if your game is the DX11 (non-RT) or the DX12 (RT) version."
                 : "Your game is the " + GameBuilds.Name(_build) + " version. Mods made for the other version don't work in it:\n"

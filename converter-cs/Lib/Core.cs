@@ -98,6 +98,7 @@ namespace CustomOutfits
         {
             ["jill"] = "Jill", ["carlos"] = "Carlos",
             ["claire"] = "Claire", ["leon"] = "Leon", ["ada"] = "Ada", ["sherry"] = "Sherry", ["hunk"] = "Hunk", ["tofu"] = "Tofu",
+            ["ashley"] = "Ashley", ["luis"] = "Luis", // RE4
             ["kendo"] = "Robert Kendo", ["katherine"] = "Katherine (Runaway)", ["ghost"] = "Forgotten Soldier",
         };
         public static readonly Dictionary<string, string> PartNames = new Dictionary<string, string>
@@ -107,15 +108,15 @@ namespace CustomOutfits
         private static readonly Regex Archive = new Regex(@"\.(zip|rar|7z)$", RegexOptions.IgnoreCase);
 
         // ------------------------------------------------------------------ game folder
-        // games: "re2" (Resident Evil 2 Remake) and "re3" (Resident Evil 3 Remake)
-        // (re4 / re9: shown on the game picker, not supported yet)
+        // games: "re2" (Resident Evil 2 Remake), "re3" (Resident Evil 3 Remake), "re4" (Resident Evil 4, 2023; Lib/Re4.cs)
+        // (re9: shown on the game picker, not supported yet)
         public static readonly Dictionary<string, string> GameNames = new Dictionary<string, string>
         {
             ["re2"] = "Resident Evil 2", ["re3"] = "Resident Evil 3", ["re4"] = "Resident Evil 4", ["re9"] = "Resident Evil Requiem",
         };
         private static readonly Dictionary<string, string> GameFolders = new Dictionary<string, string>
         {
-            ["re2"] = "RESIDENT EVIL 2  BIOHAZARD RE2", ["re3"] = "RE3",
+            ["re2"] = "RESIDENT EVIL 2  BIOHAZARD RE2", ["re3"] = "RE3", ["re4"] = "RESIDENT EVIL 4  BIOHAZARD RE4",
         };
 
         public static bool IsGameDir(string d, string game = "re2") =>
@@ -126,7 +127,7 @@ namespace CustomOutfits
         public static string GameOfMod(string modRoot)
         {
             if (Re3.IsRe3Mod(modRoot)) return "re3";
-            if (Directory.Exists(Path.Combine(modRoot, "natives", "stm", "_chainsaw"))) return "re4";
+            if (Re4.IsRe4Mod(modRoot)) return "re4";
             return "re2";
         }
 
@@ -136,7 +137,7 @@ namespace CustomOutfits
             switch (game)
             {
                 case "re3": return Re3.IsRe3Mod(modRoot);
-                case "re4": return Directory.Exists(Path.Combine(modRoot, "natives", "stm", "_chainsaw"));
+                case "re4": return Re4.IsRe4Mod(modRoot);
                 case "re2":
                     // RE2 keeps its characters in sectionroot/character/player/ (costume prefabs in objectroot/prefab/character/),
                     // under natives/x64 or natives/stm (RE3 has some sectionroot/ files too, but not its characters)
@@ -363,7 +364,7 @@ namespace CustomOutfits
             if (!m.Success) return null;
             string rest = m.Groups[3].Value.ToLowerInvariant();
             if (rest.StartsWith("escape/character/player/")) return "re3";
-            if (rest.StartsWith("_chainsaw/")) return "re4";
+            if (rest.StartsWith("_chainsaw/") || rest.StartsWith("_mercenaries/")) return "re4";
             if (rest.StartsWith("sectionroot/character/player/") || rest.StartsWith("objectroot/prefab/character/")) return "re2";
             if (rest.StartsWith("custom_outfits/") || rest.StartsWith("streaming/custom_outfits/")) return "wardrobe";
             return "";
@@ -933,7 +934,8 @@ namespace CustomOutfits
         }
 
         private static ConvertReport ConvertOption(string game, string root, string outRoot, string slug, string name, ConvertOptions o) =>
-            game == "re3" ? Re3.Convert(root, outRoot, slug, name, o) : Converter.Convert(root, outRoot, slug, name, o);
+            game == "re3" ? Re3.Convert(root, outRoot, slug, name, o) : game == "re4" ? Re4.Convert(root, outRoot, slug, name, o)
+            : Converter.Convert(root, outRoot, slug, name, o);
 
         // ------------------------------------------------------------------ build
         /// <summary>overwrite: writes the new file and deletes the original (no backup; the user already confirmed a warning).</summary>
@@ -1083,6 +1085,7 @@ namespace CustomOutfits
             ["leon"] = "Leon", ["claire"] = "Claire", ["ada"] = "Ada", ["sherry"] = "Sherry",
             ["hunk"] = "Hunk", ["kendo"] = "Kendo", ["tofu"] = "Tofu",
             ["jill"] = "Jill", ["carlos"] = "Carlos", // RE3
+            ["ashley"] = "Ashley", ["luis"] = "Luis", // RE4 (Leon: above)
         };
 
         /// <summary>Package category: character of the main option's body (else the one with most outfits).

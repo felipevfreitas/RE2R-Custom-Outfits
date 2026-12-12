@@ -145,6 +145,14 @@ namespace CustomOutfits.Cli
                             if (m.Value.Contains("/")) Console.WriteLine(m.Value);
                         return 0;
                     }
+                    case "pakhas":
+                    {
+                        // (research) pakhas <game dir> <list file>: prints the paths of the list (one per line) that the paks have
+                        var paks = Converter.Paks(args[1]);
+                        foreach (var line in File.ReadAllLines(args[2]))
+                            if (line.Trim().Length > 0 && paks.Exists(line.Trim())) Console.WriteLine(line.Trim());
+                        return 0;
+                    }
                     case "paklock":
                     {
                         // paklock <game dir> <pak entry>: reads an entry, then checks that the pak can be opened exclusively (as Fluffy does)
@@ -204,6 +212,20 @@ namespace CustomOutfits.Cli
                             Console.WriteLine(m.Name + "  [" + m.Mmtr + "]");
                             foreach (var t in m.Textures) Console.WriteLine("    " + t.Type + " = " + t.Path);
                         }
+                        return 0;
+                    }
+                    case "mdfmove":
+                    {
+                        // (research) mdfmove <in mdf2> <out mdf2> <old prefix> <new prefix>: texture paths that start with
+                        // the old prefix are moved to the new one (hand conversions for a new game)
+                        // [mod natives root] [tex ext]: only textures the mod brings (<root>/<path><ext> exists) are moved
+                        string from = args[3], to = args[4];
+                        string root = args.Length > 5 ? args[5] : null, ext = args.Length > 6 ? args[6] : "";
+                        var outb = Mdf2.RewriteTexturePaths(File.ReadAllBytes(args[1]),
+                            p => p.StartsWith(from, StringComparison.OrdinalIgnoreCase)
+                                && (root == null || File.Exists(Path.Combine(root, p + ext))) ? to + p.Substring(from.Length) : null, out int ch);
+                        File.WriteAllBytes(args[2], outb);
+                        Console.WriteLine(ch + " path(s) changed");
                         return 0;
                     }
                     case "bones":

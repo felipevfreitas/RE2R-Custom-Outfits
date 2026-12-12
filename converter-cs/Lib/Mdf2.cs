@@ -5,6 +5,7 @@
 //   RT (.mdf2.21):     0x50 B materials (texCount @0x14, texHdrOff @0x30, mmtrOff @0x48),
 //                      0x20 B texture headers (typeOff @0, pathOff @0x10)
 //   RE3 (.mdf2.13):    0x40 B materials like non-RT, 0x20 B texture headers like RT.
+//   RE4 (.mdf2.32):    0x64 B materials (texHdrOff @0x3C, mmtrOff @0x54), 0x20 B texture headers.
 //   Strings are null-terminated UTF-16LE. The layout is detected from the file itself.
 // Rewrite: new strings are APPENDED at the end and the pointers updated (the old strings stay orphaned).
 using System;
@@ -45,6 +46,8 @@ namespace CustomOutfits
         private static readonly Layout RT = new Layout { Mat = 0x50, TexHdr = 0x30, Mmtr = 0x48, Tex = 0x20 };
         // RE3 (.mdf2.13): materials like the RE2 non-RT build, texture headers like the RE2 RT build
         private static readonly Layout Re3 = new Layout { Mat = 0x40, TexHdr = 0x28, Mmtr = 0x38, Tex = 0x20 };
+        // RE4 (.mdf2.32): 0x64 B materials (param headers @0x34, texture headers @0x3C), 0x20 B texture headers
+        private static readonly Layout Re4 = new Layout { Mat = 0x64, TexHdr = 0x3C, Mmtr = 0x54, Tex = 0x20 };
 
         // a string pointer that makes sense: inside the file, even, after the tables
         private static bool StrPtr(byte[] b, long p, long min) => p >= min && p < b.Length - 1 && (p & 1) == 0;
@@ -75,9 +78,9 @@ namespace CustomOutfits
         private static Layout Detect(byte[] b, int matCount)
         {
             if (matCount == 0) return NonRT;
-            foreach (var L in new[] { NonRT, Re3, RT })
+            foreach (var L in new[] { NonRT, Re3, RT, Re4 })
                 if (Valid(b, matCount, L)) return L;
-            foreach (var L in new[] { NonRT, Re3, RT })
+            foreach (var L in new[] { NonRT, Re3, RT, Re4 })
                 if (Valid(b, matCount, L, true)) return L;
             throw new InvalidDataException("unknown mdf2 layout");
         }

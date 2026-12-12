@@ -1,0 +1,342 @@
+// Re4.cs - Resident Evil 4 (2023) conversion.
+// RE4 has no costume numbers the script could follow (research/re4/NOTES.md): an outfit is worn on the parts whose game files
+// the mod replaces, like Fluffy would. So the conversion is simple: every character file of the mod moves to
+// custom_outfits/<slug>/<its game path>, the mdf2 point to the moved textures, and one JSON per character lists the parts:
+// { game = "re4", id, name, character, package, package_name, addon, parts = [ { game, mesh, mdf_dir, mdfs } ] }.
+// A part keeps every mdf2 of its folder: the game uses another one per copy of the character (Ashley in play "_00b", in
+// cutscenes "_00c") and the script picks the mod's mdf2 with the same name. The game's paks are encrypted (not read here):
+// a part with only a mesh and no mdf2 (in the mod or in the option an add-on is for) keeps the game's material (mdfs empty).
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace CustomOutfits
+{
+    public static class Re4
+    {
+        public const string CharRoot = "_chainsaw/character/ch/";
+        // character folders of the game (lowercase -> as the game spells them): the story's, and The Mercenaries' (Ada in
+        // Separate Ways wears cha8/cha800 from there: her parts are named cha200_00 but load _Mercenaries/.../cha800_00.mesh)
+        public static readonly Dictionary<string, string> Roots = new Dictionary<string, string>
+        {
+            [CharRoot] = "_Chainsaw/Character/ch/", ["_mercenaries/character/ch/"] = "_Mercenaries/Character/ch/",
+        };
+        private static string RootOf(string virt) => Roots.Keys.FirstOrDefault(r => virt.StartsWith(r));
+        private static bool InChar(string virt) => RootOf(virt) != null;
+        // character folders (the script has the same table: config.lua RE4_DIRS)
+        public static readonly Dictionary<string, string> Dirs = new Dictionary<string, string>
+        {
+            ["cha0"] = "leon", ["cha1"] = "ashley", ["cha2"] = "ada", ["cha3"] = "luis", ["cha8"] = "ada",
+            // The Mercenaries (its Leon uses cha0, its Ada cha8)
+            ["chi1"] = "luis", ["chi2"] = "krauser", ["chi3"] = "hunk", ["chj0"] = "wesker",
+        };
+        public static readonly Dictionary<string, string> Names = new Dictionary<string, string>
+        {
+            ["leon"] = "Leon", ["ashley"] = "Ashley", ["ada"] = "Ada", ["luis"] = "Luis",
+            ["krauser"] = "Krauser", ["hunk"] = "HUNK", ["wesker"] = "Wesker",
+        };
+
+        // the game's folders: the story (_chainsaw) and The Mercenaries (_mercenaries; a story outfit may use its textures)
+        public static bool IsRe4Mod(string modRoot) =>
+            Directory.Exists(Path.Combine(modRoot, "natives", "stm", "_chainsaw"))
+            || Directory.Exists(Path.Combine(modRoot, "natives", "stm", "_mercenaries"));
+
+        private static string StripVer(string n) => Regex.Replace(n, @"\.\d+$", "");
+        private static string Os(string root, params string[] parts) =>
+            Path.Combine(new[] { root }.Concat(parts.Select(x => x.Replace('/', Path.DirectorySeparatorChar))).ToArray());
+
+        private static List<string> ListFiles(string dir, string rel = "")
+        {
+            var output = new List<string>();
+            if (!Directory.Exists(dir)) return output;
+            foreach (var e in Directory.EnumerateFileSystemEntries(dir))
+            {
+                string name = Path.GetFileName(e);
+                string r = rel.Length > 0 ? rel + "/" + name : name;
+                if (Directory.Exists(e)) output.AddRange(ListFiles(e, r));
+                else output.Add(r);
+            }
+            return output;
+        }
+
+        // the mod's files under natives/STM: path without version (lowercase) -> path as in the mod (with version)
+        private static Dictionary<string, List<string>> Index(string modRoot)
+        {
+            var byVirt = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            string natives = Path.Combine(modRoot, "natives");
+            foreach (var plat in Directory.Exists(natives) ? Directory.GetDirectories(natives) : new string[0])
+            {
+                if (!Path.GetFileName(plat).Equals("stm", StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (var rel in ListFiles(plat))
+                {
+                    string key = StripVer(rel).ToLowerInvariant();
+                    if (!byVirt.TryGetValue(key, out var l)) byVirt[key] = l = new List<string>();
+                    l.Add(Path.GetFileName(plat) + "/" + rel);
+                }
+            }
+            return byVirt;
+        }
+
+        // the game's spelling of a character path (the mod may have it in lowercase): "_Chainsaw/Character/ch/cha1/cha100/00/x"
+        private static string GamePath(string virt) { string r = RootOf(virt); return Roots[r] + virt.Substring(r.Length); }
+
+        private sealed class Part
+        {
+            public string Key;        // "cha1/cha100/00/cha100_00" (lowercase): the game mesh it replaces
+            public string Folder;     // "_chainsaw/character/ch/cha1/cha100/00/"
+            public string Root;       // "_chainsaw/character/ch/" (Roots)
+            public bool Mesh;         // the mod brings the mesh
+            public List<string> Mdfs = new List<string>(); // mdf2 names the mod brings for it (as spelled in the mod)
+        }
+
+        // the parts of a mod by character: a part per mesh of a character folder, and per folder with only mdf2 (a recolour)
+        private static Dictionary<string, List<Part>> PartsOf(Dictionary<string, List<string>> byVirt, List<string> warnings)
+        {
+            var byChar = new Dictionary<string, List<Part>>();
+            var folders = byVirt.Keys.Where(k => InChar(k) && (k.EndsWith(".mesh") || k.EndsWith(".mdf2")))
+                .GroupBy(k => k.Substring(0, k.LastIndexOf('/') + 1));
+            var unknown = new HashSet<string>();
+            foreach (var g in folders.OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                string root = RootOf(g.Key);
+                string dir = g.Key.Substring(root.Length).Split('/')[0];
+                if (!Dirs.TryGetValue(dir, out var ch)) { unknown.Add(dir); continue; }
+                var meshes = g.Where(k => k.EndsWith(".mesh")).Select(k => Path.GetFileNameWithoutExtension(k)).OrderBy(x => x).ToList();
+                var mdfs = g.Where(k => k.EndsWith(".mdf2")).Select(k => Path.GetFileName(StripVer(byVirt[k][0]))).Select(n => n.Substring(0, n.Length - 5)).OrderBy(x => x).ToList();
+                var names = meshes.Count > 0 ? meshes : new List<string> { Common(mdfs) };
+                foreach (var m in names)
+                {
+                    var p = new Part { Key = (g.Key + m).Substring(root.Length).ToLowerInvariant(), Folder = g.Key, Root = root, Mesh = meshes.Contains(m) };
+                    // several meshes in a folder: each takes the mdf2 named after it (cha000_10b), else all of them
+                    var mine = names.Count > 1 ? mdfs.Where(x => x.StartsWith(m, StringComparison.OrdinalIgnoreCase)).ToList() : mdfs;
+                    p.Mdfs = mine.Count > 0 ? mine : mdfs;
+                    if (!byChar.TryGetValue(ch, out var l)) byChar[ch] = l = new List<Part>();
+                    l.Add(p);
+                }
+            }
+            if (unknown.Count > 0)
+                warnings.Add("Files of characters not supported yet were left out (" + string.Join(", ", unknown.OrderBy(x => x)) + ").");
+            return byChar;
+        }
+
+        // a recolour (mdf2 only): the mesh is named like the shortest mdf2 ("cha100_00b", "cha100_00" -> "cha100_00")
+        private static string Common(List<string> mdfs) =>
+            mdfs.OrderBy(x => x.Length).Select(x => Regex.Replace(x, "(?<=_\\d\\d)[a-z]$", "")).First();
+
+        // a costume prefab the mod brings (appsystem/character/<x>/costume/cha104_01.pfb) that puts other files on a part: the
+        // files it names. Fiorayne's armor makes the armor's piece 01 Ashley's hair (cha100_20 + its chain); its own cha104_01
+        // mesh is only for the figure viewer, and putting it on the piece crashed the game (2026-12-12)
+        private sealed class PrefabPart { public string Mesh, Mdf, Chain, Gpuc; }
+        private static Dictionary<string, PrefabPart> PrefabParts(string modRoot, Dictionary<string, List<string>> byVirt)
+        {
+            var output = new Dictionary<string, PrefabPart>();
+            foreach (var k in byVirt.Keys.Where(k => k.EndsWith(".pfb") && k.Contains("/appsystem/character/") && k.Contains("/costume/")))
+            {
+                var m = Regex.Match(Path.GetFileNameWithoutExtension(k), @"^(cha(\d))(\d\d)_(\d\d)$");
+                if (!m.Success) continue;
+                string stem = m.Value, key = "cha" + m.Groups[2].Value + "/" + m.Groups[1].Value + m.Groups[3].Value + "/" + m.Groups[4].Value + "/" + stem;
+                byte[] data = File.ReadAllBytes(Os(modRoot, "natives", byVirt[k][0]));
+                var strs = Regex.Matches(Encoding.Unicode.GetString(data, 0, data.Length & ~1), "[ -~]{6,}").Cast<Match>()
+                    .Select(x => x.Value.TrimStart('@').Replace('\\', '/').ToLowerInvariant()).Where(x => InChar(x)).ToList();
+                string First(string ext) => strs.FirstOrDefault(x => x.EndsWith(ext));
+                string mesh = First(".mesh");
+                // (a prefab that keeps the part's own mesh changes nothing here)
+                if (mesh == null || mesh.Substring(RootOf(mesh).Length) == key + ".mesh") continue;
+                output[key] = new PrefabPart { Mesh = mesh, Mdf = First(".mdf2"), Chain = First(".chain"), Gpuc = First(".gpuc") };
+            }
+            return output;
+        }
+
+        private static Dictionary<string, List<object>> TableRules(string modRoot, Dictionary<string, List<string>> byVirt, Dictionary<string, PrefabPart> prefabs)
+        {
+            var output = new Dictionary<string, List<object>>();
+            // the prefabs the mod's own costume table files name (new ones); the others override the game's
+            var listed = new HashSet<string>();
+            foreach (var k in byVirt.Keys.Where(k => k.Contains(".user") && k.Contains("/costume/")))
+            {
+                byte[] data = File.ReadAllBytes(Os(modRoot, "natives", byVirt[k][0]));
+                foreach (Match m in Regex.Matches(Encoding.Unicode.GetString(data, 0, data.Length & ~1), @"(cha\d{3}_\d\d)\.pfb", RegexOptions.IgnoreCase))
+                    listed.Add(m.Groups[1].Value.ToLowerInvariant());
+            }
+            string Stem(string path) => Path.GetFileNameWithoutExtension(path);
+            foreach (var kv in prefabs.Where(p => !listed.Contains(Stem(p.Key))))
+            {
+                string stem = Stem(kv.Key), costume = stem.Substring(0, stem.IndexOf('_'));
+                var fresh = prefabs.FirstOrDefault(p => listed.Contains(Stem(p.Key)) && Stem(p.Key).StartsWith(costume + "_"));
+                var rule = new JObj().Set("replace", stem + ".pfb").Set("normal", Stem(kv.Value.Mesh) + ".pfb")
+                    .Set("enhanced", Stem((fresh.Value ?? kv.Value).Mesh) + ".pfb");
+                if (!Dirs.TryGetValue(kv.Key.Split('/')[0], out var ch)) continue;
+                if (!output.TryGetValue(ch, out var l)) output[ch] = l = new List<object>();
+                l.Add(rule);
+            }
+            return output;
+        }
+
+        public static ConvertReport Convert(string modRoot, string outRoot, string slug, string displayName, ConvertOptions opts)
+        {
+            bool dry = opts.DryRun;
+            var report = new ConvertReport();
+            var byVirt = Index(modRoot);
+            var parts = PartsOf(byVirt, report.Warnings);
+            // add-on: the option it is for, converted into the same package (custom_outfits/<BaseSlug>/...); the parts the add-on
+            // doesn't bring are that option's, and a part where it brings only the mesh wears that option's mdf2
+            bool isAddon = opts.BaseRoot != null && opts.BaseSlug != null;
+            var baseVirt = isAddon ? Index(opts.BaseRoot) : new Dictionary<string, List<string>>();
+            var baseParts = isAddon ? PartsOf(baseVirt, new List<string>()) : new Dictionary<string, List<Part>>();
+            var prefabs = PrefabParts(modRoot, byVirt);
+            // the mod changes how the game builds a costume (its own costume prefabs): the part is not dressed (the mod's mesh
+            // there is not what the game shows; Fiorayne's cha104_01 is for the figure viewer only, and putting it on the part
+            // crashed the game), the costume table is changed at runtime instead (game/re4/table.lua): a prefab of the game that
+            // the mod overrides (not in the mod's own table files) becomes the game's prefab of the part it puts there; in the
+            // list with strand hair, the one of the mod's new prefab of the same costume (Fiorayne: cha104_01 -> cha100_20 / cha100_21)
+            var tableRules = TableRules(modRoot, byVirt, prefabs);
+            foreach (var l in parts.Values) l.RemoveAll(x => prefabs.ContainsKey(x.Key));
+            prefabs.Clear();
+            // where a file goes: custom_outfits/<slug>/<its game path> (character files in the game's spelling, others as in the mod)
+            string Spell(string virt)
+            {
+                if (InChar(virt)) return GamePath(virt);
+                var l = byVirt.TryGetValue(virt, out var a) ? a : baseVirt.TryGetValue(virt, out var b) ? b : null;
+                return l != null ? StripVer(l[0]).Substring(l[0].IndexOf('/') + 1) : virt;
+            }
+            string Custom(string inSlug, string virt) => "custom_outfits/" + inSlug + "/" + Spell(virt);
+
+            if (byVirt.Keys.Any(k => InChar(k) && k.EndsWith(".chain")))
+                report.Warnings.Add("The mod brings physics files (.chain): they are not used yet, the parts move with the game's physics.");
+            if (parts.Count == 0 && !isAddon && byVirt.Keys.Any(k => InChar(k) && k.EndsWith(".tex")))
+                report.Warnings.Add("The mod only replaces textures: this kind of mod is not supported yet in Resident Evil 4.");
+
+            // texture path in an mdf2 -> where it goes: the mod's copy, else the option's (add-on), else the game's
+            string MapTex(string path)
+            {
+                string virt = path.Replace('\\', '/').ToLowerInvariant();
+                if (byVirt.ContainsKey(virt)) return Custom(slug, virt);
+                if (baseVirt.ContainsKey(virt)) return Custom(opts.BaseSlug, virt);
+                return null;
+            }
+            var copied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var usedTex = new HashSet<string>();
+            void Copy(string virt, byte[] data = null)
+            {
+                foreach (var rel in byVirt.TryGetValue(virt, out var mineRel) ? mineRel : baseVirt[virt])
+                {
+                    string ver = Path.GetFileName(rel).Substring(Path.GetFileName(StripVer(rel)).Length);
+                    string dst = "natives/STM/" + Custom(slug, virt) + ver;
+                    if (!copied.Add(dst)) continue;
+                    report.Copied++;
+                    if (dry) continue;
+                    string path = Os(outRoot, dst);
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    if (data != null) File.WriteAllBytes(path, data);
+                    else File.Copy(Os(modRoot, "natives", rel), path, true);
+                }
+            }
+
+            string jsonDir = Os(outRoot ?? ".", "reframework/data/CustomOutfits/outfits");
+            var chars = parts.Keys.Union(baseParts.Keys).OrderBy(c => c).ToList();
+            foreach (var ch in chars)
+            {
+                if (opts.Disabled.Contains(ch + "|body")) continue;
+                var mine = parts.TryGetValue(ch, out var pl) ? pl : new List<Part>();
+                var theirs = baseParts.TryGetValue(ch, out var bl) ? bl : new List<Part>();
+                var list = new List<object>();
+                bool changed = false; // (an add-on of another character's outfit changes nothing here: no JSON)
+                var keys = mine.Select(p => p.Key).Union(theirs.Select(p => p.Key)).OrderBy(k => k, StringComparer.Ordinal);
+                foreach (var key in keys)
+                {
+                    var p = mine.FirstOrDefault(x => x.Key == key);
+                    var b = theirs.FirstOrDefault(x => x.Key == key);
+                    if (p != null) changed = true;
+                    string meshVirt = (p ?? b).Root + key + ".mesh";
+                    string mesh = p != null && p.Mesh ? Custom(slug, meshVirt) : b != null && b.Mesh ? Custom(opts.BaseSlug, meshVirt) : GamePath(meshVirt);
+                    if (p != null && p.Mesh) Copy(meshVirt);
+                    List<string> mdfs; string mdfDir;
+                    string folder = (p ?? b).Folder;
+                    // the materials: the mod's own, else (add-on) the option's with the textures the add-on brings, else the
+                    // option's as they are, else the game's
+                    // (a part the add-on doesn't name may still share an mdf2 it brings: cha002_02 wears cha200_00.mdf2)
+                    string MdfVirt(string n) => (folder + n + ".mdf2").ToLowerInvariant();
+                    bool own = p != null && p.Mdfs.Count > 0 || b != null && b.Mdfs.Any(n => byVirt.ContainsKey(MdfVirt(n)));
+                    var from = p != null && p.Mdfs.Count > 0 ? p.Mdfs : b != null ? b.Mdfs : new List<string>();
+                    var rewritten = new List<Tuple<byte[], byte[]>>();
+                    foreach (var n in from)
+                    {
+                        string virt = MdfVirt(n);
+                        bool modHas = byVirt.ContainsKey(virt);
+                        byte[] src = File.ReadAllBytes(modHas ? Os(modRoot, "natives", byVirt[virt][0]) : Os(opts.BaseRoot, "natives", baseVirt[virt][0]));
+                        var texs = Mdf2.Parse(src).SelectMany(m => m.Textures).Select(t => t.Path.Replace('\\', '/').ToLowerInvariant()).ToList();
+                        if (!own && !texs.Any(byVirt.ContainsKey)) continue; // (the add-on brings none of its textures)
+                        byte[] data;
+                        try { data = Mdf2.RewriteTexturePaths(src, MapTex, out _); }
+                        catch (Exception ex) { throw new IOException(n + ".mdf2: " + ex.Message); }
+                        rewritten.Add(Tuple.Create(src, data));
+                        Copy(virt, data);
+                        foreach (var tv in texs) if (byVirt.ContainsKey(tv)) { Copy(tv); usedTex.Add(tv); }
+                    }
+                    if (own || rewritten.Count > 0) { mdfs = from; mdfDir = Custom(slug, folder); changed = true; }
+                    else if (b != null && b.Mdfs.Count > 0) { mdfs = b.Mdfs; mdfDir = Custom(opts.BaseSlug, folder); }
+                    else { mdfs = new List<string>(); mdfDir = null; }
+                    var e = new JObj().Set("game", key).Set("mesh", mesh);
+                    if (mdfDir != null) e.Set("mdf_dir", mdfDir);
+                    e.Set("mdfs", mdfs.Cast<object>().ToList());
+                    // the GPU cloth the mod brings for its mesh ("cha1/cha104/cha104_01.gpuc", or in the part's folder): the game's
+                    // cloth left on a mesh that differs crashed the game (Fiorayne armor, 2026-12-12)
+                    if (p != null && p.Mesh)
+                    {
+                        string file = key.Substring(key.LastIndexOf('/') + 1);
+                        string up = folder.Substring(0, folder.TrimEnd('/').LastIndexOf('/') + 1);
+                        string gv = new[] { (up + file + ".gpuc").ToLowerInvariant(), (folder + file + ".gpuc").ToLowerInvariant() }
+                            .FirstOrDefault(byVirt.ContainsKey);
+                        if (gv != null) { Copy(gv); e.Set("gpuc", Custom(slug, gv)); }
+                    }
+                    // add-on: what it changes over the option, so several can be worn at once (Lib/Layers.cs)
+                    if (isAddon)
+                    {
+                        // (every texture the add-on brings is its own, even one equal to the option's: "Stockings Remove Garter
+                        // Belt" brings back the option's transparent garter belt over "Stockings", as Fluffy's load order would)
+                        bool SameAsBase(string tv) => false;
+                        var tex = new List<object>();
+                        foreach (var r in rewritten)
+                            tex.AddRange((List<object>)Layers.Make(false, false, false, false, r.Item1, r.Item2, "custom_outfits/" + slug, SameAsBase).First(kv => kv.Key == "tex").Value);
+                        var ownList = new List<object>();
+                        if (own) ownList.Add("mdf");
+                        if (p != null && p.Mesh) ownList.Add("mesh");
+                        e.Set("layer", new JObj().Set("own", ownList).Set("tex", own ? new List<object>() : tex));
+                    }
+                    list.Add(e);
+                }
+                if (!changed) continue;
+                string id = slug + "_" + ch;
+                string name = opts.Names.TryGetValue(ch + "|body", out var nn) && nn.Length > 0 ? nn : displayName;
+                var j = new JObj().Set("game", "re4").Set("id", id).Set("name", name).Set("character", ch).Set("part", "body");
+                if (opts.Package != null) j.Set("package", opts.Package);
+                if (!string.IsNullOrEmpty(opts.PackageName)) j.Set("package_name", opts.PackageName);
+                if (isAddon) j.Set("addon", true);
+                j.Set("parts", list);
+                if (tableRules.TryGetValue(ch, out var rules)) { j.Set("table", rules); changed = true; }
+                // textures for the game's own materials (the mod brings no .mdf2 for them: Ada's face skin). The game's mdf2
+                // can't be read (encrypted paks), so the script swaps them by path in the parts it dresses, as Fluffy would:
+                // "retex" = { game texture path = our copy }
+                var retex = new JObj();
+                foreach (var k in byVirt.Keys.Where(k => InChar(k) && k.EndsWith(".tex") && !usedTex.Contains(k)
+                    && (Dirs.TryGetValue(k.Substring(RootOf(k).Length).Split('/')[0], out var kc) ? kc : null) == ch).OrderBy(k => k, StringComparer.Ordinal))
+                {
+                    Copy(k);
+                    usedTex.Add(k);
+                    retex.Set(GamePath(k), Custom(slug, k));
+                }
+                if (retex.Count > 0) j.Set("retex", retex);
+                report.Outfits.Add(new OutfitInfo { Id = id, Character = ch, Part = "body", Name = name });
+                if (!dry)
+                {
+                    Directory.CreateDirectory(jsonDir);
+                    File.WriteAllText(Path.Combine(jsonDir, id + ".json"), Json.Stringify(j), new UTF8Encoding(false));
+                }
+            }
+            return report;
+        }
+    }
+}
