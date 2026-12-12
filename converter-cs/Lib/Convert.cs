@@ -24,6 +24,7 @@ namespace CustomOutfits
         public List<int> Costumes = new List<int>();
         public List<KeyValuePair<string, List<int>>> Also; // other characters that use the same file
         internal int MinStage;
+        public JObj Layer; // add-on: what it changes over the option it is for (see Layers)
         internal string SrcMesh; // mesh at its original path (the mod's file there, else the game's): to draw the outfit
 
         public JObj ToJson()
@@ -34,6 +35,7 @@ namespace CustomOutfits
             if (Chain != null) o.Set("chain", Chain);
             o.Set("textures", Textures).Set("direct", Direct).Set("label", Label).Set("costumes", Costumes);
             if (!string.IsNullOrWhiteSpace(Custom)) o.Set("custom", Custom);
+            if (Layer != null) o.Set("layer", Layer);
             if (Thumb != null)
             {
                 o.Set("thumbnail", Thumb).Set("thumbnail_size", new List<int> { ThumbW, ThumbH });
@@ -502,6 +504,34 @@ namespace CustomOutfits
                         Textures = rewritten.SelectMany(m => CustomTextures(m.Buf)).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList(),
                         DlcSwapped = dlcSwapped.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
                     };
+                    // add-on: what it really changes over the option it is for (stacked add-ons, see Layers)
+                    if (baseVirt != null)
+                    {
+                        // a file of the group folder (key with version) is a byte-for-byte copy of the option's
+                        bool SameRel(string key, bool stream)
+                        {
+                            if (key == null) return false;
+                            var src = stream ? srcStream : srcMain;
+                            if (!src.TryGetValue(key, out var pls)) return false;
+                            string sub = stream ? "/streaming" : "";
+                            return pls.All(pl => Layers.SameFile(OsPath(modRoot, $"natives/{pl}{sub}", virtGroup, key), OsPath(opts.BaseRoot, $"natives/{pl}{sub}", virtGroup, key)));
+                        }
+                        // a texture of the material, by its original path
+                        bool TexSame(string op)
+                        {
+                            if (!op.StartsWith(virtGroup + "/")) return false;
+                            string rel = op.Substring(virtGroup.Length + 1);
+                            string k = main.FirstOrDefault(r => StripVer(r).ToLowerInvariant() == rel);
+                            if (k != null) return SameRel(k, false);
+                            k = streaming.FirstOrDefault(r => StripVer(r).ToLowerInvariant() == rel);
+                            return k != null && SameRel(k, true);
+                        }
+                        string mdfKey = modMdf ? main.FirstOrDefault(r => PosixDir(r) == dir && Regex.IsMatch(PosixBase(r), $"^{esc}\\.mdf2\\.\\d+$", RegexOptions.IgnoreCase)) : null;
+                        string meshKey = modMesh ?? parentMesh;
+                        v.Layer = Layers.Make(modMdf && !SameRel(mdfKey, false), meshKey != null && !SameRel(meshKey, false),
+                            blend != null && !blendFromBase && !SameRel(blend, false), chain != null && !chainFromBase && !SameRel(chain, false),
+                            mdfs[0].Buf, rewritten[0].Buf, newVirtBase, TexSame);
+                    }
                     var list = byPart.FirstOrDefault(kv => kv.Key == part).Value;
                     if (list == null) { list = new List<Variant>(); byPart.Add(new KeyValuePair<string, List<Variant>>(part, list)); }
                     list.Add(v);

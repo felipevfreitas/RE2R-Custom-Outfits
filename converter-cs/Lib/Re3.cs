@@ -188,6 +188,14 @@ namespace CustomOutfits
                         l.Add(new ModFile { Natives = "natives/" + Path.GetFileName(platDir), Rel = rel });
                     }
             bool BaseHas(string virt) => virt != null && !Has(virt) && baseVirt.ContainsKey(virt);
+            // the add-on brings this file, but it is a byte-for-byte copy of the option's (it doesn't change it)
+            bool SameAsBase(string virt)
+            {
+                if (virt == null || !Has(virt) || !baseVirt.TryGetValue(virt, out var bl)) return false;
+                var pairs = byVirt[virt].Select(f => (f, b: bl.FirstOrDefault(x => string.Equals(x.Natives, f.Natives, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(x.Rel, f.Rel, StringComparison.OrdinalIgnoreCase)))).Where(p => p.b != null).ToList();
+                return pairs.Count > 0 && pairs.All(p => Layers.SameFile(Os(modRoot, p.f.Natives, p.f.Rel), Os(opts.BaseRoot, p.b.Natives, p.b.Rel)));
+            }
             // the costume tables, with the files the mod's own prefabs point to (a pack in folders of its own, like ac201a/)
             var tables = ModTables(modRoot, byVirt);
 
@@ -366,6 +374,10 @@ namespace CustomOutfits
                                 Chain = modChain ? CustomOf(menu, e.Chain) : BaseHas(e.Chain) ? BaseCustom(menu, e.Chain) : e.Chain,
                                 Textures = rewritten.SelectMany(x => CustomTexturesOf(x.Buf)).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList(),
                             };
+                            if (opts.BaseRoot != null)
+                                v.Layer = Layers.Make(modMdf && !SameAsBase(e.Mdf), modMesh && !SameAsBase(e.Mesh),
+                                    modSkin && !SameAsBase(e.Skin), modChain && !SameAsBase(e.Chain),
+                                    mdfs[0].Buf, rewritten[0].Buf, $"custom_outfits/{menu}/{slug}", SameAsBase);
                             done[dkey] = v;
                             variantModel[v] = m;
                             pending[v] = writes;
