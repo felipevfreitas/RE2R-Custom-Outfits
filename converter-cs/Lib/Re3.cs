@@ -246,6 +246,17 @@ namespace CustomOutfits
             var transparentVirt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var copied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var texFixed = new List<string>(); // textures with a broken header, fixed while copying (TexFix)
+            // Menu pictures: both builds of RE3 read natives/stm, so a picture is written only in the version of the installed
+            // game (.190820018 non-RT, .34 RT); both only when the version is unknown. A thumbnail.tex.34 next to the
+            // .190820018 one crashed non-RT games of players ("createTexture2D failed"; deleting the .34 fixed it, 2026-12-12).
+            string build = GameBuilds.Detect("re3", opts.GameDir);
+            int[] thumbVers = build == GameBuilds.NonRt ? new[] { 190820018 } : build == GameBuilds.Rt ? new[] { 34 } : new[] { 190820018, 34 };
+            // the mod's own pictures: only those of the installed version, when the mod has one
+            List<ModFile> ForBuild(List<ModFile> pics)
+            {
+                var mine = pics.Where(p => thumbVers.Any(v => p.Rel.EndsWith(".tex." + v, StringComparison.OrdinalIgnoreCase))).ToList();
+                return mine.Count > 0 ? mine : pics;
+            }
             var meshFixed = new List<string>(); // meshes missing per-bone bounding boxes, completed while copying (Mesh)
             // copies a mod file (all its versions) to dstVirt (without version); a texture also takes its
             // high-resolution copy from streaming/ along
@@ -548,13 +559,13 @@ namespace CustomOutfits
                             if (opts.VariantPictures.TryGetValue($"{menu}|body|{v.Key}", out var img) && File.Exists(img))
                             {
                                 bool ok = false;
-                                foreach (int ver in new[] { 190820018, 34 })
+                                foreach (int ver in thumbVers)
                                     if (Tex.WriteThumbnail(img, Os(outRoot, "natives/stm", tv + ".tex." + ver), ver, out tw, out th)) ok = true;
                                 if (ok) { v.Thumb = tv + ".tex"; v.ThumbW = tw; v.ThumbH = th; v.ThumbFull = false; }
                             }
                             else if (MenuPicture(menu, v) is List<ModFile> own)
                             {
-                                foreach (var mp in own)
+                                foreach (var mp in ForBuild(own))
                                 {
                                     string pv = Regex.Match(mp.Rel, @"\.tex\.(\d+)$").Groups[1].Value;
                                     string src = Os(modRoot, mp.Natives, mp.Rel), dst = Os(outRoot, "natives/stm", tv + ".tex." + pv);
@@ -587,7 +598,7 @@ namespace CustomOutfits
                         {
                             // copied as it is: it is in the game's own format, transparency included (the game's pictures are mostly
                             // alpha 0 with a soft glow, and the menu blends them over its background)
-                            foreach (var mp in menuPic)
+                            foreach (var mp in ForBuild(menuPic))
                             {
                                 string pv = Regex.Match(mp.Rel, @"\.tex\.(\d+)$").Groups[1].Value;
                                 string src = Os(modRoot, mp.Natives, mp.Rel), dst = Os(outRoot, "natives/stm", thumbVirt + ".tex." + pv);
@@ -600,7 +611,7 @@ namespace CustomOutfits
                             any = true; full = true;
                         }
                         else
-                        foreach (int ver in new[] { 190820018, 34 })
+                        foreach (int ver in thumbVers)
                         {
                             string tf = Os(outRoot, "natives/stm", thumbVirt + ".tex." + ver);
                             if (opts.Thumbnail != null) { if (Tex.WriteThumbnail(opts.Thumbnail, tf, ver, out tw, out th)) any = true; }
