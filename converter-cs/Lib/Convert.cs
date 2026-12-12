@@ -567,6 +567,7 @@ namespace CustomOutfits
                 var table = Costumes.Table(paks, gameDir, group);
                 // prefabs shipped by the mod itself take priority (e.g. PS1 links costume b back to the normal face/hair)
                 var modTable = Costumes.ModTable(modRoot, group);
+                MoveBodyToItsSkeleton(modTable, modRoot, paks, gameDir, group, report);
                 foreach (var kv in modTable)
                 {
                     if (!table.TryGetValue(kv.Key, out var parts)) table[kv.Key] = parts = new Dictionary<string, CostumePart>();
@@ -845,6 +846,50 @@ namespace CustomOutfits
         // 1) direct: costumes whose prefab uses the mdf2 the variant replaces;
         // 2) by stage: costumes of the other family at the same story stage.
         // Returns the index of the default variant (costume 0, else stage 0, else the first).
+        /// <summary>A mod prefab that puts a body built on another costume's skeleton (Claire Elegant Dress: the default body's
+        /// bones, with the holstered pistol and a necklace, in costume c, Elza Walker). The mod's prefab made the game build the
+        /// right skeleton; Wardrobe wears the mesh on the costume's own one, and parts on bones it lacks fell to the floor
+        /// (2026-12-12). Such a body goes to the game costumes whose body has all its bones (the closest skeleton).</summary>
+        private static void MoveBodyToItsSkeleton(CostumeTable modTable, string modRoot, GamePaks paks, string gameDir, string group, ConvertReport report)
+        {
+            if (paks == null) return;
+            CostumeTable game = null;
+            var cache = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            HashSet<string> GameBones(string mesh)
+            {
+                if (mesh == null) return null;
+                if (!cache.TryGetValue(mesh, out var s))
+                    cache[mesh] = s = MeshVers.Select(ver => Mesh.BoneNames(paks.ReadAny($"natives/x64/{mesh}.{ver}"))).FirstOrDefault(x => x != null);
+                return s;
+            }
+            foreach (var kv in modTable.ToList())
+            {
+                if (!kv.Value.TryGetValue("body", out var mb) || mb.Mesh == null) continue;
+                var modBones = MeshVers.SelectMany(ver => Platforms.Select(pl => OsPath(modRoot, $"natives/{pl}", $"{mb.Mesh}.{ver}")))
+                    .Where(File.Exists).Select(f => Mesh.BoneNames(File.ReadAllBytes(f))).FirstOrDefault(x => x != null);
+                if (modBones == null) continue; // (the game's own mesh: nothing to check)
+                game = game ?? Costumes.Table(paks, gameDir, group, looseFiles: false); // (not an installed mod's prefabs)
+                var own = game.TryGetValue(kv.Key, out var gp) && gp.TryGetValue("body", out var gb) ? GameBones(gb.Mesh) : null;
+                if (own == null || modBones.IsSubsetOf(own)) continue;
+                var best = game.Where(c => c.Value.TryGetValue("body", out var cb) && cb.Mesh != null)
+                    .Select(c => new { c.Key, c.Value["body"].Mesh, Bones = GameBones(c.Value["body"].Mesh) })
+                    .Where(c => c.Bones != null && modBones.IsSubsetOf(c.Bones))
+                    .OrderBy(c => c.Bones.Count).ThenBy(c => c.Key).FirstOrDefault();
+                if (best == null) continue;
+                var to = game.Where(c => c.Value.TryGetValue("body", out var cb) && cb.Mesh == best.Mesh).Select(c => c.Key).ToList();
+                kv.Value.Remove("body");
+                foreach (int c in to)
+                {
+                    if (!modTable.TryGetValue(c, out var parts)) modTable[c] = parts = new Dictionary<string, CostumePart>();
+                    parts["body"] = mb;
+                }
+                Costumes.MenuNames.TryGetValue(group, out var menuNames);
+                string from = menuNames != null && menuNames.TryGetValue(kv.Key, out var n) ? n : "costume " + System.Convert.ToString(kv.Key, 16);
+                report.Warnings.Add($"The mod puts its body on {from}, but the body is built on the skeleton of another costume: it is worn as that costume "
+                    + "(otherwise what hangs on bones the costume lacks, like the holstered pistol, falls to the floor).");
+            }
+        }
+
         private static int AssignCostumes(List<Variant> variants, CostumeTable table, string group, string part)
         {
             var assign = new SortedDictionary<int, int>();

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace CustomOutfits
@@ -41,6 +42,34 @@ namespace CustomOutfits
             Buffer.BlockCopy(BitConverter.GetBytes((uint)o.Length), 0, o, 8, 4);
             added = map - count;
             return o;
+        }
+
+        // Bone names of a mesh (RE2 non-RT layout, RE3 equal): header @0x12 u16 name count, @0x30 bones (u32 count),
+        // @0x68 u16 name index per bone, @0x78 u64 offset per name (null-terminated ASCII). Null if the layout doesn't fit.
+        public static HashSet<string> BoneNames(byte[] b)
+        {
+            try
+            {
+                if (b == null || b.Length < 0x80 || BitConverter.ToUInt32(b, 0) != 0x4853454D) return null;
+                int nameCount = BitConverter.ToUInt16(b, 0x12);
+                long bones = BitConverter.ToInt64(b, 0x30), remap = BitConverter.ToInt64(b, 0x68), names = BitConverter.ToInt64(b, 0x78);
+                if (bones <= 0 || remap <= 0 || names <= 0 || names + 8L * nameCount > b.Length) return null;
+                int count = (int)BitConverter.ToUInt32(b, (int)bones);
+                if (count <= 0 || remap + 2L * count > b.Length) return null;
+                var output = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; i < count; i++)
+                {
+                    int ni = BitConverter.ToUInt16(b, (int)remap + 2 * i);
+                    if (ni >= nameCount) return null;
+                    long o = BitConverter.ToInt64(b, (int)names + 8 * ni);
+                    if (o <= 0 || o >= b.Length) return null;
+                    int e = (int)o;
+                    while (e < b.Length && b[e] != 0) e++;
+                    output.Add(System.Text.Encoding.ASCII.GetString(b, (int)o, e - (int)o));
+                }
+                return output;
+            }
+            catch (ArgumentException) { return null; }
         }
 
         // copies a mesh file, fixing it on the way; returns how many boxes were added (0 = plain copy)

@@ -97,7 +97,7 @@ namespace CustomOutfits
         private static readonly Regex Printable = new Regex("[ -~]{6,}");
 
         /// <summary>Reads the costume prefabs (loose files in gameDir, if any, else from the paks).</summary>
-        public static CostumeTable Table(GamePaks paks, string gameDir, string group)
+        public static CostumeTable Table(GamePaks paks, string gameDir, string group, bool looseFiles = true)
         {
             var table = new CostumeTable();
             var ids = new List<string> { "default" };
@@ -112,7 +112,7 @@ namespace CustomOutfits
                     foreach (var ver in PfbVers) // non-RT and RT
                     {
                         string rel = relBase + ver;
-                        foreach (var plat in new[] { "x64", "stm" }) // non-RT and RT platform folders
+                        foreach (var plat in looseFiles && gameDir != null ? new[] { "x64", "stm" } : new string[0]) // non-RT and RT platform folders (loose: an installed mod's prefab)
                         {
                             string loose = Path.Combine(gameDir, "natives", plat, rel.Replace('/', Path.DirectorySeparatorChar));
                             if (File.Exists(loose)) { buf = File.ReadAllBytes(loose); break; }
