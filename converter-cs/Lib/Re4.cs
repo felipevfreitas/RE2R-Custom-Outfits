@@ -204,8 +204,7 @@ namespace CustomOutfits
             }
             string Custom(string inSlug, string virt) => "custom_outfits/" + inSlug + "/" + Spell(virt);
 
-            if (byVirt.Keys.Any(k => InChar(k) && k.EndsWith(".chain")))
-                report.Warnings.Add("The mod brings physics files (.chain): they are not used yet, the parts move with the game's physics.");
+            var usedChains = new HashSet<string>();
             if (parts.Count == 0 && !isAddon && byVirt.Keys.Any(k => InChar(k) && k.EndsWith(".tex")))
                 report.Warnings.Add("The mod only replaces textures: this kind of mod is not supported yet in Resident Evil 4.");
 
@@ -291,6 +290,12 @@ namespace CustomOutfits
                         string gv = new[] { (up + file + ".gpuc").ToLowerInvariant(), (folder + file + ".gpuc").ToLowerInvariant() }
                             .FirstOrDefault(byVirt.ContainsKey);
                         if (gv != null) { Copy(gv); e.Set("gpuc", Custom(slug, gv)); }
+                        // its physics (chain): the game's copy is next to the character folder (cha1/cha104_00.chain, the path the
+                        // costume prefab names); also in the costume or the part's folder. Fiorayne's armor cape, 2026-12-12
+                        string top = up.Substring(0, up.TrimEnd('/').LastIndexOf('/') + 1);
+                        string cv = new[] { top + file + ".chain", up + file + ".chain", folder + file + ".chain" }
+                            .Select(x => x.ToLowerInvariant()).FirstOrDefault(byVirt.ContainsKey);
+                        if (cv != null) { Copy(cv); e.Set("chain", Custom(slug, cv)); foreach (var x in new[] { top, up, folder }) usedChains.Add((x + file + ".chain").ToLowerInvariant()); }
                     }
                     // add-on: what it changes over the option, so several can be worn at once (Lib/Layers.cs)
                     if (isAddon)
@@ -336,6 +341,10 @@ namespace CustomOutfits
                     File.WriteAllText(Path.Combine(jsonDir, id + ".json"), Json.Stringify(j), new UTF8Encoding(false));
                 }
             }
+            if (byVirt.Keys.Any(k => InChar(k) && k.EndsWith(".chain") && !usedChains.Contains(k)))
+                report.Warnings.Add("Some physics files (.chain) of the mod are not used: those parts move with the game's physics.");
+            if (byVirt.Keys.Any(k => InChar(k) && k.EndsWith(".jcns")))
+                report.Warnings.Add("The mod brings joint constraints (.jcns): they are not used, the game's are kept.");
             return report;
         }
     }
