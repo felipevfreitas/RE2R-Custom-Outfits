@@ -213,6 +213,15 @@ namespace CustomOutfits
             bool isAddon = opts.BaseRoot != null && opts.BaseSlug != null;
             var baseVirt = isAddon ? Index(opts.BaseRoot) : new Dictionary<string, List<string>>();
             var baseParts = isAddon ? PartsOf(baseVirt, new List<string>()) : new Dictionary<string, List<Part>>();
+            // textures of the mod's other options (the style B colours name the bellyband add-on's heels: under Fluffy all options
+            // share one folder, so a texture an add-on lacks is found in another one); copied into this option (Ada cheongsam, 2026-12-13)
+            var otherVirt = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // virt -> its file
+            foreach (var r in opts.OtherRoots ?? new List<string>())
+            {
+                if (r == opts.BaseRoot || r == modRoot) continue;
+                foreach (var kv in Index(r))
+                    if (kv.Key.EndsWith(".tex") && !otherVirt.ContainsKey(kv.Key)) otherVirt[kv.Key] = Os(r, "natives", kv.Value[0]);
+            }
             var prefabs = PrefabParts(modRoot, byVirt);
             // the mod changes how the game builds a costume (its own costume prefabs): the part is not dressed (the mod's mesh
             // there is not what the game shows; Fiorayne's cha104_01 is for the figure viewer only, and putting it on the part
@@ -242,6 +251,7 @@ namespace CustomOutfits
                 string virt = path.Replace('\\', '/').ToLowerInvariant();
                 if (byVirt.ContainsKey(virt)) return Custom(slug, virt);
                 if (baseVirt.ContainsKey(virt)) return Custom(opts.BaseSlug, virt);
+                if (otherVirt.ContainsKey(virt)) { CopyOther(virt); return Custom(slug, virt); }
                 return null;
             }
             var copied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -260,6 +270,19 @@ namespace CustomOutfits
                     if (data != null) File.WriteAllBytes(path, data);
                     else File.Copy(Os(modRoot, "natives", rel), path, true);
                 }
+            }
+
+            void CopyOther(string virt)
+            {
+                string src = otherVirt[virt];
+                string ver = Path.GetFileName(src).Substring(Path.GetFileName(StripVer(src)).Length);
+                string dst = "natives/STM/" + Custom(slug, virt) + ver;
+                if (!copied.Add(dst)) return;
+                report.Copied++;
+                if (dry) return;
+                string path = Os(outRoot, dst);
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.Copy(src, path, true);
             }
 
             string jsonDir = Os(outRoot ?? ".", "reframework/data/CustomOutfits/outfits");
@@ -350,6 +373,8 @@ namespace CustomOutfits
                 if (opts.Package != null) j.Set("package", opts.Package);
                 if (!string.IsNullOrEmpty(opts.PackageName)) j.Set("package_name", opts.PackageName);
                 if (isAddon) j.Set("addon", true);
+                // (an add-on for another add-on: listed inside it in the window, as Fluffy nests them by addonfor=)
+                if (isAddon && opts.ParentSlug != null) j.Set("addon_parent", opts.ParentSlug + "_" + ch);
                 j.Set("parts", list);
                 if (tableRules.TryGetValue(ch, out var rules)) { j.Set("table", rules); changed = true; }
                 // textures for the game's own materials (the mod brings no .mdf2 for them: Ada's face skin). The game's mdf2

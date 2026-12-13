@@ -325,6 +325,20 @@ namespace CustomOutfits
             return n.Length > 0 ? n : optionName;
         }
 
+        // an add-on's name in the list of its mod: "Patch color black for Ada short cheongsam" -> "Color black" (a leading
+        // patch/add-on word, and a trailing "for ..." that names the mod or a character: "Ada vintage", "Ada Bellyband")
+        public static string AddonName(string name, string forName)
+        {
+            string n = Regex.Replace(name, @"^\s*(patch|add-?on)\b[\s:\-]*", "", RegexOptions.IgnoreCase);
+            var words = new HashSet<string>(Regex.Split(forName ?? "", @"\W+").Where(w => w.Length > 2), StringComparer.OrdinalIgnoreCase);
+            var m = Regex.Match(n, @"\s+for\s+(.+)$", RegexOptions.IgnoreCase);
+            if (m.Success && m.Index > 0 && (CharWords.IsMatch(m.Groups[1].Value) || Regex.Split(m.Groups[1].Value, @"\W+").Any(words.Contains)))
+                n = n.Substring(0, m.Index);
+            n = n.Trim();
+            if (n.Length == 0) return name;
+            return char.ToUpperInvariant(n[0]) + n.Substring(1);
+        }
+
         // short code from the file name: two conversions with the same name don't share folders
         private static string ShortHash(string s)
         {
@@ -528,6 +542,8 @@ namespace CustomOutfits
                 string slug = slugBase + "_" + ShortHash(Path.GetFileName(input.TrimEnd('\\', '/')) + "|" + optName);
                 while (usedSlugs.Contains(slug)) slug += "_2";
                 usedSlugs.Add(slug);
+                // (an add-on: its name without "Patch" and "for <the mod>", which the add-on list already says)
+                if (info.TryGetValue("addonfor", out var forName)) optName = AddonName(optName, forName);
                 metaOf[root] = (info, optName, slug);
             }
             foreach (var root in roots)
@@ -547,7 +563,7 @@ namespace CustomOutfits
                     if (baseRoot != null) baseSlug = metaOf[baseRoot].Slug;
                 }
                 ConvertReport rep;
-                try { rep = ConvertOption(game, root, null, slug, optName, new ConvertOptions { DryRun = true, GameDir = gameDir, BaseRoot = baseRoot, BaseSlug = baseSlug }); }
+                try { rep = ConvertOption(game, root, null, slug, optName, new ConvertOptions { DryRun = true, GameDir = gameDir, BaseRoot = baseRoot, BaseSlug = baseSlug, OtherRoots = roots.Where(r => r != root).ToList() }); }
                 catch (Exception e) { plan.Warnings.Add(optName + ": " + e.Message); continue; }
                 string shot = info.TryGetValue("screenshot", out var sc) && sc.Length > 0 && File.Exists(Path.Combine(root, sc)) ? Path.Combine(root, sc) : null;
                 var opt = new PlanOption
@@ -1036,7 +1052,7 @@ namespace CustomOutfits
                             }
                         }
                     }
-                    var rep = ConvertOption(plan.Game, opt.Root, pkgDir, opt.Slug, opt.Name, new ConvertOptions { Names = names, VariantNames = variantNames, VariantPictures = pictures, VariantPicturesDrawn = picturesDrawn, VariantDrawn = autoDrawn, Disabled = disabled, EachEntry = each, PackageName = GroupDefault(plan), GroupNames = plan.GroupNames, GameDir = plan.GameDir, BaseRoot = opt.BaseRoot, BaseSlug = opt.BaseSlug, Package = ShortHash(Path.GetFileName(plan.Input.TrimEnd('\\', '/'))), Thumbnail = plan.CustomPicture ?? (plan.PictureChoice == "pose" ? null : plan.PictureChoice == "mod" ? ModPicture(plan, opt) : MenuShot(plan, opt)),
+                    var rep = ConvertOption(plan.Game, opt.Root, pkgDir, opt.Slug, opt.Name, new ConvertOptions { Names = names, VariantNames = variantNames, VariantPictures = pictures, VariantPicturesDrawn = picturesDrawn, VariantDrawn = autoDrawn, Disabled = disabled, EachEntry = each, PackageName = GroupDefault(plan), GroupNames = plan.GroupNames, GameDir = plan.GameDir, BaseRoot = opt.BaseRoot, BaseSlug = opt.BaseSlug, ParentSlug = plan.Options.FirstOrDefault(o => o.Root == opt.BaseRoot && o.IsAddon)?.Slug, OtherRoots = plan.Options.Select(o => o.Root).Where(r => r != opt.Root).ToList(), Package = ShortHash(Path.GetFileName(plan.Input.TrimEnd('\\', '/'))), Thumbnail = plan.CustomPicture ?? (plan.PictureChoice == "pose" ? null : plan.PictureChoice == "mod" ? ModPicture(plan, opt) : MenuShot(plan, opt)),
                         ThumbnailForced = plan.CustomPicture != null || plan.PictureChoice == "pose",
                         Drawn = plan.CustomPicture == null && plan.PictureChoice == "mod" ? null : opt.Outfits.Where(o => o.Drawn != null).GroupBy(o => o.Character).ToDictionary(g => g.Key, g => g.First().Drawn) });
                     result.Outfits += rep.Outfits.Count;
