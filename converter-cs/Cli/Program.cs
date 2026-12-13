@@ -17,6 +17,7 @@ namespace CustomOutfits.Cli
         private static int Main(string[] args)
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
+            Core.SweepOldTemp(); // leftovers of earlier runs (a run stopped halfway keeps gigabytes)
             try
             {
                 string cmd = args.Length > 0 ? args[0] : "";

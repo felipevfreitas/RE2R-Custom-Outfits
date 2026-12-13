@@ -152,15 +152,20 @@ namespace CustomOutfits
         private static PrefabPart ReadPrefab(string modRoot, Dictionary<string, List<string>> byVirt, string k)
         {
             byte[] data = File.ReadAllBytes(Os(modRoot, "natives", byVirt[k][0]));
-            var strs = Regex.Matches(Encoding.Unicode.GetString(data, 0, data.Length & ~1), "[ -~]{6,}").Cast<Match>()
+            // (the prefab's objects, after its resource list: that list can keep files the prefab no longer uses; "Ada -
+            // Wilhelmina Hair" lists Leon's hair cha000_20 first, its object wears The Mercenaries' Ada hair, 2026-12-13)
+            int start = data.Length >= 0x38 ? (int)Math.Min((long)BitConverter.ToUInt64(data, 0x30), data.Length) & ~1 : 0;
+            List<string> Strings(int from) => Regex.Matches(Encoding.Unicode.GetString(data, from, (data.Length - from) & ~1), "[ -~]{6,}").Cast<Match>()
                 .Select(x => x.Value.TrimStart('@').Replace('\\', '/').ToLowerInvariant()).Where(x => InChar(x)).ToList();
+            var strs = Strings(start);
+            if (!strs.Any(x => x.EndsWith(".mesh"))) strs = Strings(0);
             string First(string ext) => strs.FirstOrDefault(x => x.EndsWith(ext));
             string mesh = First(".mesh");
             return mesh == null ? null : new PrefabPart { Mesh = mesh, Mdf = First(".mdf2"), Chain = First(".chain"), Gpuc = First(".gpuc") };
         }
 
         private static Dictionary<string, List<object>> TableRules(string modRoot, Dictionary<string, List<string>> byVirt, Dictionary<string, PrefabPart> prefabs,
-            Dictionary<string, List<JObj>> fileParts)
+            Dictionary<string, List<JObj>> fileParts, string slug)
         {
             var output = new Dictionary<string, List<object>>();
             // the prefabs the mod's own costume table files name (new ones); the others override the game's
@@ -179,6 +184,30 @@ namespace CustomOutfits
                 var rule = new JObj().Set("replace", stem + ".pfb").Set("normal", Stem(kv.Value.Mesh) + ".pfb")
                     .Set("enhanced", Stem((fresh.Value ?? kv.Value).Mesh) + ".pfb");
                 if (!Dirs.TryGetValue(kv.Key.Split('/')[0], out var ch)) continue;
+                // files the mod itself brings (Wilhelmina Hair: Ada's story hair cha200_20/21 made The Mercenaries' hair
+                // cha800_20, which the mod replaces too): the part wears the mod's copies, converted with their own part
+                if (byVirt.ContainsKey(kv.Value.Mesh))
+                {
+                    string Mine(string virt) => "custom_outfits/" + slug + "/" + GamePath(virt);
+                    var fm = new JObj().Set("game", kv.Key).Set("mesh", Mine(kv.Value.Mesh));
+                    string mdf = kv.Value.Mdf;
+                    if (mdf != null && byVirt.ContainsKey(mdf))
+                    {
+                        string md = Mine(mdf);
+                        fm.Set("mdf_dir", md.Substring(0, md.LastIndexOf('/') + 1))
+                            .Set("mdfs", new List<object> { Path.GetFileNameWithoutExtension(StripVer(Path.GetFileName(byVirt[mdf][0]))) });
+                    }
+                    else if (mdf != null && InChar(mdf))
+                    {
+                        string md = GamePath(mdf);
+                        fm.Set("mdf_dir", md.Substring(0, md.LastIndexOf('/') + 1)).Set("mdfs", new List<object> { Path.GetFileNameWithoutExtension(md) });
+                    }
+                    else fm.Set("mdfs", new List<object>());
+                    if (kv.Value.Chain != null) fm.Set("chain", byVirt.ContainsKey(kv.Value.Chain) ? Mine(kv.Value.Chain) : GamePath(kv.Value.Chain));
+                    if (!fileParts.TryGetValue(ch, out var ml)) fileParts[ch] = ml = new List<JObj>();
+                    if (!ml.Any(x => x.Any(p => p.Key == "game" && (string)p.Value == kv.Key))) ml.Add(fm);
+                    continue;
+                }
                 // another character's files (HUNK over Leon's Casual: The Mercenaries' HUNK, chi300): the character's costume table
                 // has no prefab of them (the rule found nothing), so the part wears those game files instead
                 if (!Dirs.TryGetValue(DirOf(kv.Value.Mesh), out var tch) || tch != ch)
@@ -229,7 +258,7 @@ namespace CustomOutfits
             // the mod overrides (not in the mod's own table files) becomes the game's prefab of the part it puts there; in the
             // list with strand hair, the one of the mod's new prefab of the same costume (Fiorayne: cha104_01 -> cha100_20 / cha100_21)
             var fileParts = new Dictionary<string, List<JObj>>();
-            var tableRules = TableRules(modRoot, byVirt, prefabs, fileParts);
+            var tableRules = TableRules(modRoot, byVirt, prefabs, fileParts, slug);
             foreach (var l in parts.Values) l.RemoveAll(x => prefabs.ContainsKey(x.Key));
             prefabs.Clear();
             // where a file goes: custom_outfits/<slug>/<its game path> (character files in the game's spelling, others as in the mod)

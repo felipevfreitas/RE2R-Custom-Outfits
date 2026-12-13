@@ -76,8 +76,6 @@ namespace CustomOutfits
             return p;
         }
 
-        public static bool HasPose(string character) => Pose(character) != null;
-
         // characters that use another one's poses and cameras: the poses are world rotations of each bone, and the joints come
         // from the model itself, so Claire's poses fit Jill (same bone names) with her own proportions
         private static readonly Dictionary<string, string> PoseAlias = new Dictionary<string, string> { ["jill"] = "claire" };
