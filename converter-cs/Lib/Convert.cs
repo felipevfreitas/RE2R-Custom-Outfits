@@ -229,6 +229,21 @@ namespace CustomOutfits
                 .Distinct().OrderBy(g => g, StringComparer.Ordinal).ToList();
             var paks = Paks(gameDir);
             var report = new ConvertReport();
+            // parts a character's own prefab takes from another character's folder (Claire Gothic Lady: the body of Claire's
+            // costume a is in pl2000/pl2008, a folder the game doesn't have). They belong to that character: before, the folder's
+            // character got them (an Ada outfit) and Claire's costume kept the game's body. mdf2 path -> group of the prefab
+            var foreignOwner = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var g in groups)
+                foreach (var c in Costumes.ModTable(modRoot, g))
+                    foreach (var p in c.Value.Values)
+                    {
+                        var fm = p.Mdf != null ? Regex.Match(p.Mdf, @"^sectionroot/character/player/(pl\d{4})/", RegexOptions.IgnoreCase) : Match.Empty;
+                        if (fm.Success && !string.Equals(fm.Groups[1].Value, g, StringComparison.OrdinalIgnoreCase)) foreignOwner[p.Mdf.ToLowerInvariant()] = g;
+                    }
+            // (the folders that give parts away are read first, so the parts are there when their owner is read)
+            var donors = new HashSet<string>(foreignOwner.Keys.Select(k => k.Split('/')[3]), StringComparer.OrdinalIgnoreCase);
+            groups = groups.OrderBy(g => donors.Contains(g) ? 0 : 1).ThenBy(g => g, StringComparer.Ordinal).ToList();
+            var movedIn = new Dictionary<string, List<KeyValuePair<string, Variant>>>(StringComparer.OrdinalIgnoreCase); // group -> (part, variant)
             // every .tex (and .mmtr master material, .rtex record texture: mods ported from RE3 bring their own) in the mod:
             // virtual path (lowercase, no version) -> (natives folder, file path relative to it)
             var extTex = new Dictionary<string, List<(string Natives, string Rel)>>(StringComparer.OrdinalIgnoreCase);
@@ -394,6 +409,14 @@ namespace CustomOutfits
                     if (own.Count == 0) units.Add((d, folder));
                     else foreach (var n in own) if (PartOf(n, groupNum) != null) units.Add((d, n));
                 }
+                // whether a costume of this character (the game's or the mod's prefabs) uses an mdf2
+                CostumeTable hereGame = null, hereMod = null;
+                bool UsedHere(string mdf)
+                {
+                    hereGame = hereGame ?? Costumes.Table(paks, gameDir, group, looseFiles: false);
+                    hereMod = hereMod ?? Costumes.ModTable(modRoot, group);
+                    return hereGame.Concat(hereMod).Any(c => c.Value.Values.Any(p => string.Equals(p.Mdf, mdf, StringComparison.OrdinalIgnoreCase)));
+                }
                 foreach (var (dir, bas) in units)
                 {
                     string part = PartOf(bas, groupNum);
@@ -535,6 +558,14 @@ namespace CustomOutfits
                             blend != null && !blendFromBase && !SameRel(blend, false), chain != null && !chainFromBase && !SameRel(chain, false),
                             mdfs[0].Buf, rewritten[0].Buf, newVirtBase, TexSame);
                     }
+                    // (a part another character's prefab uses and no costume of this character does: that character's)
+                    if (foreignOwner.TryGetValue(v.Replaces, out var owner) && !UsedHere(v.Replaces))
+                    {
+                        if (!movedIn.TryGetValue(owner, out var ml)) movedIn[owner] = ml = new List<KeyValuePair<string, Variant>>();
+                        ml.Add(new KeyValuePair<string, Variant>(part, v));
+                        report.Units.Add(new UnitInfo { Character = Costumes.CharOf(owner), Dir = dir, Part = part, V = v, MdfSource = mdfSource, Rewritten = changed, HasChain = chain != null, HasBlend = blend != null });
+                        continue;
+                    }
                     var list = byPart.FirstOrDefault(kv => kv.Key == part).Value;
                     if (list == null) { list = new List<Variant>(); byPart.Add(new KeyValuePair<string, List<Variant>>(part, list)); }
                     list.Add(v);
@@ -563,6 +594,18 @@ namespace CustomOutfits
                         File.Copy(OsPath(modRoot, natives, rel), dst, true);
                     }
 
+                // parts of this character found in another character's folder (see foreignOwner)
+                if (movedIn.TryGetValue(group, out var came))
+                    foreach (var kv in came)
+                    {
+                        // (no physics of its own: the one the prefab gives it, e.g. Ada's pl2000.chain for that body)
+                        if (kv.Value.Chain == null)
+                            kv.Value.Chain = Costumes.ModTable(modRoot, group).SelectMany(c => c.Value.Values)
+                                .FirstOrDefault(p => string.Equals(p.Mdf, kv.Value.Replaces, StringComparison.OrdinalIgnoreCase) && p.Chain != null)?.Chain?.ToLowerInvariant();
+                        var list = byPart.FirstOrDefault(x => x.Key == kv.Key).Value;
+                        if (list == null) { list = new List<Variant>(); byPart.Add(new KeyValuePair<string, List<Variant>>(kv.Key, list)); }
+                        list.Add(kv.Value);
+                    }
                 // one outfit per part, with the story variants inside
                 var table = Costumes.Table(paks, gameDir, group);
                 // prefabs shipped by the mod itself take priority (e.g. PS1 links costume b back to the normal face/hair)

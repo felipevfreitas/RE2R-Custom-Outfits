@@ -138,19 +138,29 @@ namespace CustomOutfits
                 var m = Regex.Match(Path.GetFileNameWithoutExtension(k), @"^(cha(\d))(\d\d)_(\d\d)$");
                 if (!m.Success) continue;
                 string stem = m.Value, key = "cha" + m.Groups[2].Value + "/" + m.Groups[1].Value + m.Groups[3].Value + "/" + m.Groups[4].Value + "/" + stem;
-                byte[] data = File.ReadAllBytes(Os(modRoot, "natives", byVirt[k][0]));
-                var strs = Regex.Matches(Encoding.Unicode.GetString(data, 0, data.Length & ~1), "[ -~]{6,}").Cast<Match>()
-                    .Select(x => x.Value.TrimStart('@').Replace('\\', '/').ToLowerInvariant()).Where(x => InChar(x)).ToList();
-                string First(string ext) => strs.FirstOrDefault(x => x.EndsWith(ext));
-                string mesh = First(".mesh");
+                var pp = ReadPrefab(modRoot, byVirt, k);
                 // (a prefab that keeps the part's own mesh changes nothing here)
-                if (mesh == null || mesh.Substring(RootOf(mesh).Length) == key + ".mesh") continue;
-                output[key] = new PrefabPart { Mesh = mesh, Mdf = First(".mdf2"), Chain = First(".chain"), Gpuc = First(".gpuc") };
+                if (pp == null || pp.Mesh.Substring(RootOf(pp.Mesh).Length) == key + ".mesh") continue;
+                output[key] = pp;
             }
             return output;
         }
 
-        private static Dictionary<string, List<object>> TableRules(string modRoot, Dictionary<string, List<string>> byVirt, Dictionary<string, PrefabPart> prefabs)
+        private static string DirOf(string virt) => virt.Substring(RootOf(virt).Length).Split('/')[0];
+
+        // the files a prefab names (its first mesh, mdf2, chain, GPU cloth), or null without a mesh
+        private static PrefabPart ReadPrefab(string modRoot, Dictionary<string, List<string>> byVirt, string k)
+        {
+            byte[] data = File.ReadAllBytes(Os(modRoot, "natives", byVirt[k][0]));
+            var strs = Regex.Matches(Encoding.Unicode.GetString(data, 0, data.Length & ~1), "[ -~]{6,}").Cast<Match>()
+                .Select(x => x.Value.TrimStart('@').Replace('\\', '/').ToLowerInvariant()).Where(x => InChar(x)).ToList();
+            string First(string ext) => strs.FirstOrDefault(x => x.EndsWith(ext));
+            string mesh = First(".mesh");
+            return mesh == null ? null : new PrefabPart { Mesh = mesh, Mdf = First(".mdf2"), Chain = First(".chain"), Gpuc = First(".gpuc") };
+        }
+
+        private static Dictionary<string, List<object>> TableRules(string modRoot, Dictionary<string, List<string>> byVirt, Dictionary<string, PrefabPart> prefabs,
+            Dictionary<string, List<JObj>> fileParts)
         {
             var output = new Dictionary<string, List<object>>();
             // the prefabs the mod's own costume table files name (new ones); the others override the game's
@@ -169,6 +179,23 @@ namespace CustomOutfits
                 var rule = new JObj().Set("replace", stem + ".pfb").Set("normal", Stem(kv.Value.Mesh) + ".pfb")
                     .Set("enhanced", Stem((fresh.Value ?? kv.Value).Mesh) + ".pfb");
                 if (!Dirs.TryGetValue(kv.Key.Split('/')[0], out var ch)) continue;
+                // another character's files (HUNK over Leon's Casual: The Mercenaries' HUNK, chi300): the character's costume table
+                // has no prefab of them (the rule found nothing), so the part wears those game files instead
+                if (!Dirs.TryGetValue(DirOf(kv.Value.Mesh), out var tch) || tch != ch)
+                {
+                    var fp = new JObj().Set("game", kv.Key).Set("mesh", GamePath(kv.Value.Mesh));
+                    if (kv.Value.Mdf != null && InChar(kv.Value.Mdf))
+                    {
+                        string md = GamePath(kv.Value.Mdf);
+                        fp.Set("mdf_dir", md.Substring(0, md.LastIndexOf('/') + 1)).Set("mdfs", new List<object> { Path.GetFileNameWithoutExtension(md) });
+                    }
+                    else fp.Set("mdfs", new List<object>());
+                    if (kv.Value.Chain != null) fp.Set("chain", GamePath(kv.Value.Chain));
+                    if (!fileParts.TryGetValue(ch, out var fl)) fileParts[ch] = fl = new List<JObj>();
+                    // (a costume's prefab variants, cha004_00c/d, name the same files: once)
+                    if (!fl.Any(x => x.Any(p => p.Key == "game" && (string)p.Value == kv.Key))) fl.Add(fp);
+                    continue;
+                }
                 if (!output.TryGetValue(ch, out var l)) output[ch] = l = new List<object>();
                 l.Add(rule);
             }
@@ -192,7 +219,8 @@ namespace CustomOutfits
             // crashed the game), the costume table is changed at runtime instead (game/re4/table.lua): a prefab of the game that
             // the mod overrides (not in the mod's own table files) becomes the game's prefab of the part it puts there; in the
             // list with strand hair, the one of the mod's new prefab of the same costume (Fiorayne: cha104_01 -> cha100_20 / cha100_21)
-            var tableRules = TableRules(modRoot, byVirt, prefabs);
+            var fileParts = new Dictionary<string, List<JObj>>();
+            var tableRules = TableRules(modRoot, byVirt, prefabs, fileParts);
             foreach (var l in parts.Values) l.RemoveAll(x => prefabs.ContainsKey(x.Key));
             prefabs.Clear();
             // where a file goes: custom_outfits/<slug>/<its game path> (character files in the game's spelling, others as in the mod)
@@ -235,7 +263,7 @@ namespace CustomOutfits
             }
 
             string jsonDir = Os(outRoot ?? ".", "reframework/data/CustomOutfits/outfits");
-            var chars = parts.Keys.Union(baseParts.Keys).OrderBy(c => c).ToList();
+            var chars = parts.Keys.Union(baseParts.Keys).Union(fileParts.Keys).OrderBy(c => c).ToList();
             foreach (var ch in chars)
             {
                 if (opts.Disabled.Contains(ch + "|body")) continue;
@@ -313,6 +341,8 @@ namespace CustomOutfits
                     }
                     list.Add(e);
                 }
+                // parts that wear other game files (see TableRules)
+                if (fileParts.TryGetValue(ch, out var fps)) { list.AddRange(fps); changed = true; }
                 if (!changed) continue;
                 string id = slug + "_" + ch;
                 string name = opts.Names.TryGetValue(ch + "|body", out var nn) && nn.Length > 0 ? nn : displayName;
