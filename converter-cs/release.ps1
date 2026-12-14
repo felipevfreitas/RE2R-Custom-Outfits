@@ -51,6 +51,7 @@ if ($Publish) {
 |---|---|
 | **Wardrobe-Converter.zip** | **Main version.** Extract it and run ``Wardrobe-Converter.exe`` from the folder. |
 | **Wardrobe-Converter.exe** | Single file. It works just as well, but some antivirus programs wrongly flag it as a virus because the libraries are packed inside the ``.exe``. |
+
 $Notes
 "@
     gh release create "v$version" $exe $zip --title "Wardrobe Converter $version" --notes $body
