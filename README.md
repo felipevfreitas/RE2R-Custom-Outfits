@@ -6,14 +6,11 @@ Skin mods normally put their files on top of a costume's files, so they replace 
 
 The Wardrobe mod itself is distributed on Nexus Mods (one page per game). This repository only contains the converter.
 
-Downloads are on the [Releases](../../releases) page, in two versions that work the same:
-
-- `Wardrobe-Converter.zip` (main version): extract it and run `Wardrobe-Converter.exe` from the folder.
-- `Wardrobe-Converter.exe`: a single file. Some antivirus programs wrongly flag it as a virus, because the libraries are packed inside the `.exe`.
+Downloads are on the [Releases](../../releases) page: `Wardrobe-Converter.zip`.
 
 ## Using the converter
 
-Run `Wardrobe-Converter.exe` (no install needed; .NET Framework 4.8 is already part of Windows 10/11).
+Extract the zip to a folder and run `Wardrobe-Converter.exe` (no install needed; .NET Framework 4.8 is already part of Windows 10/11).
 
 1. Pick the game (Resident Evil 2, 3 or 4). Its folder is found through Steam, or asked for once; the top bar shows the game version (RE2/RE3: DX11 non-RT or DX12 RT) and the start screen lists the costume DLCs you have.
 2. Drag one or more skin mods (`.zip`, `.rar`, `.7z` or a folder) onto the window. Each one gets a tile and is read in the background; mods of another game are refused at once, and mods made for the other game version are flagged.
@@ -49,7 +46,7 @@ cd RE2R-Custom-Outfits/converter-cs/App
 dotnet build -c Release
 ```
 
-The program is created at `converter-cs/App/bin/Release/net48/Wardrobe-Converter.exe`. It is a single file: [Costura.Fody](https://github.com/Fody/Costura) embeds the libraries into the `.exe`. `dotnet build -c Release -p:DisableFody=true` builds it with the libraries next to it instead, and `converter-cs/release.ps1` makes both release downloads.
+The program is created at `converter-cs/App/bin/Release/net48/Wardrobe-Converter.exe`. The libraries are next to it; `converter-cs/release.ps1` makes the release zip, with the libraries in a `lib` folder.
 
 `converter-cs/Cli` is a small command-line version used for testing (`co-cli analyze|convert|build|re3tables`).
 
@@ -69,7 +66,6 @@ The program is created at `converter-cs/App/bin/Release/net48/Wardrobe-Converter
 ### Libraries
 
 - [SharpCompress](https://github.com/adamhathcock/sharpcompress) 0.50.7: reading `.zip`, `.rar` and `.7z`, and zstd decompression for the game's `.pak` files.
-- [Costura.Fody](https://github.com/Fody/Costura) / [Fody](https://github.com/Fody/Fody): single-file `.exe`.
 
 ## Credits
 

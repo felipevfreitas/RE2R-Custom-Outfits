@@ -1,10 +1,10 @@
-# Builds the two downloads of a converter release into converter-cs\bin\release:
-#   Wardrobe-Converter.exe  single file (Costura embeds the libraries in the .exe)
-#   Wardrobe-Converter.zip  folder version: the .exe with the libraries next to it (no Costura).
-#                           Antivirus heuristics flag the single file more often.
-# With -Publish it also creates the GitHub release v<version> with both files (needs gh, logged in).
-# The version comes from <Version> in App\App.csproj.
-# -Notes: what changed in this version (Markdown), added after the downloads table.
+# Builds the converter release download, converter-cs\bin\release\Wardrobe-Converter.zip:
+#   Wardrobe-Converter.exe and its .config at the root of the zip (no wrapping folder), the libraries in lib\
+#   (App.config points the program there).
+# There is no single-file .exe any more: Costura.Fody packed the libraries inside it, and Defender's machine
+# learning deleted it as Trojan:Win32/Wacatac.B!ml (VirusTotal: 12/67, against 6/66 for the folder).
+# With -Publish it also creates the GitHub release v<version> (needs gh, logged in).
+# The version comes from <Version> in App\App.csproj. -Notes: what changed in this version (Markdown).
 param([switch]$Publish, [string]$Notes = '')
 $ErrorActionPreference = 'Stop'
 
@@ -15,45 +15,38 @@ if (-not $version) { throw 'No <Version> in App.csproj' }
 
 $out = Join-Path $root 'bin\release'
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
-$single = Join-Path $out 'single'
-$folder = Join-Path $out 'Wardrobe Converter'
+$folder = Join-Path $out 'files'
 
-# --no-incremental: both builds share obj\, and a reused obj\ exe would carry the other build's weaving
-dotnet build $app -c Release --no-incremental -o $single
-if ($LASTEXITCODE) { throw 'single-file build failed' }
-dotnet build $app -c Release --no-incremental -p:DisableFody=true -o $folder
-if ($LASTEXITCODE) { throw 'folder build failed' }
+dotnet build $app -c Release --no-incremental -o $folder
+if ($LASTEXITCODE) { throw 'build failed' }
 
-# the folder version needs the .config (binding redirects); package docs are not needed
+# the .config is needed (lib probing and binding redirects); package docs are not
 Get-ChildItem $folder -Include *.xml, *.pdb -Recurse | Remove-Item -Force
-if (-not (Test-Path (Join-Path $folder 'Wardrobe-Converter.exe.config'))) { throw 'folder version has no .exe.config' }
+$config = Join-Path $folder 'Wardrobe-Converter.exe.config'
+if (-not (Select-String -Path $config -Pattern 'privatePath="lib"' -Quiet)) { throw '.exe.config without the lib probing' }
+$lib = New-Item (Join-Path $folder 'lib') -ItemType Directory
+Get-ChildItem $folder -Filter *.dll | Move-Item -Destination $lib
 
-$exe = Join-Path $out 'Wardrobe-Converter.exe'
 $zip = Join-Path $out 'Wardrobe-Converter.zip'
-Copy-Item (Join-Path $single 'Wardrobe-Converter.exe') $exe
 # entries written one by one: ZipFile.CreateFromDirectory on .NET Framework names them with '\'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
 try {
     foreach ($f in Get-ChildItem $folder -File -Recurse) {
-        $name = 'Wardrobe Converter/' + $f.FullName.Substring($folder.Length + 1).Replace('\', '/')
+        $name = $f.FullName.Substring($folder.Length + 1).Replace('\', '/')
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $f.FullName, $name, 'Optimal')
     }
 } finally { $archive.Dispose() }
 
 Write-Host ''
-Write-Host "Converter $version"
-Get-Item $exe, $zip | ForEach-Object { Write-Host ('  {0}  {1:N1} MB' -f $_.Name, ($_.Length / 1MB)) }
+Write-Host ('Converter {0}: {1}  {2:N1} MB' -f $version, $zip, ((Get-Item $zip).Length / 1MB))
 
 if ($Publish) {
     $body = @"
-| Download | |
-|---|---|
-| **Wardrobe-Converter.zip** | **Main version.** Extract it and run ``Wardrobe-Converter.exe`` from the folder. |
-| **Wardrobe-Converter.exe** | Single file. It works just as well, but some antivirus programs wrongly flag it as a virus because the libraries are packed inside the ``.exe``. |
+Download **Wardrobe-Converter.zip**, extract it to a folder and run ``Wardrobe-Converter.exe``.
 
 $Notes
 "@
-    gh release create "v$version" $exe $zip --title "Wardrobe Converter $version" --notes $body
+    gh release create "v$version" $zip --title "Wardrobe Converter $version" --notes $body
     if ($LASTEXITCODE) { throw 'gh release create failed' }
 }
