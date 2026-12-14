@@ -6,7 +6,10 @@ Skin mods normally put their files on top of a costume's files, so they replace 
 
 The Wardrobe mod itself is distributed on Nexus Mods (one page per game). This repository only contains the converter.
 
-Downloads are on the [Releases](../../releases) page.
+Downloads are on the [Releases](../../releases) page, in two versions that work the same:
+
+- `Wardrobe-Converter.zip` (main version): extract it and run `Wardrobe-Converter.exe` from the folder.
+- `Wardrobe-Converter.exe`: a single file. Some antivirus programs wrongly flag it as a virus, because the libraries are packed inside the `.exe`.
 
 ## Using the converter
 
@@ -46,7 +49,7 @@ cd RE2R-Custom-Outfits/converter-cs/App
 dotnet build -c Release
 ```
 
-The program is created at `converter-cs/App/bin/Release/net48/Wardrobe-Converter.exe`. It is a single file: [Costura.Fody](https://github.com/Fody/Costura) embeds the libraries into the `.exe`.
+The program is created at `converter-cs/App/bin/Release/net48/Wardrobe-Converter.exe`. It is a single file: [Costura.Fody](https://github.com/Fody/Costura) embeds the libraries into the `.exe`. `dotnet build -c Release -p:DisableFody=true` builds it with the libraries next to it instead, and `converter-cs/release.ps1` makes both release downloads.
 
 `converter-cs/Cli` is a small command-line version used for testing (`co-cli analyze|convert|build|re3tables`).
 
