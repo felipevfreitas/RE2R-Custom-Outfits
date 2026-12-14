@@ -88,9 +88,11 @@ namespace CustomOutfits
         /// <summary>true = material from the RT build (DX12, .mdf2.21).</summary>
         public static bool IsRT(byte[] b) => Detect(b, BitConverter.ToUInt16(b, 6)) == RT;
 
+        internal static bool HasHeader(byte[] b) => b.Length >= 16 && b[0] == 'M' && b[1] == 'D' && b[2] == 'F';
+
         public static List<MdfMaterial> Parse(byte[] b)
         {
-            if (b.Length < 16 || b[0] != 'M' || b[1] != 'D' || b[2] != 'F') throw new InvalidDataException("not an mdf2 file");
+            if (!HasHeader(b)) throw new InvalidDataException("not an mdf2 file");
             int matCount = BitConverter.ToUInt16(b, 6);
             var L = Detect(b, matCount);
             var mats = new List<MdfMaterial>();

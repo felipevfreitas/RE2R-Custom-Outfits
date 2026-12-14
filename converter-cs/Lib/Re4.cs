@@ -130,6 +130,10 @@ namespace CustomOutfits
         // files it names. Fiorayne's armor makes the armor's piece 01 Ashley's hair (cha100_20 + its chain); its own cha104_01
         // mesh is only for the figure viewer, and putting it on the piece crashed the game (2026-12-12)
         private sealed class PrefabPart { public string Mesh, Mdf, Chain, Gpuc; }
+        private sealed class MaterialCopy
+        {
+            public byte[] Source, Data;
+        }
         private static Dictionary<string, PrefabPart> PrefabParts(string modRoot, Dictionary<string, List<string>> byVirt)
         {
             var output = new Dictionary<string, PrefabPart>();
@@ -164,11 +168,8 @@ namespace CustomOutfits
             return mesh == null ? null : new PrefabPart { Mesh = mesh, Mdf = First(".mdf2"), Chain = First(".chain"), Gpuc = First(".gpuc") };
         }
 
-        private static Dictionary<string, List<object>> TableRules(string modRoot, Dictionary<string, List<string>> byVirt, Dictionary<string, PrefabPart> prefabs,
-            Dictionary<string, List<JObj>> fileParts, string slug)
+        private static HashSet<string> CostumeTablePrefabs(string modRoot, Dictionary<string, List<string>> byVirt)
         {
-            var output = new Dictionary<string, List<object>>();
-            // the prefabs the mod's own costume table files name (new ones); the others override the game's
             var listed = new HashSet<string>();
             foreach (var k in byVirt.Keys.Where(k => k.Contains(".user") && k.Contains("/costume/")))
             {
@@ -176,6 +177,21 @@ namespace CustomOutfits
                 foreach (Match m in Regex.Matches(Encoding.Unicode.GetString(data, 0, data.Length & ~1), @"(cha\d{3}_\d\d)\.pfb", RegexOptions.IgnoreCase))
                     listed.Add(m.Groups[1].Value.ToLowerInvariant());
             }
+            return listed;
+        }
+
+        private static IEnumerable<KeyValuePair<string, PrefabPart>> CostumeSlotRedirects(Dictionary<string, PrefabPart> prefabs, HashSet<string> listed)
+        {
+            // A costume table can list replacements for existing slots. Ada's Evening Gown swaps cha801_00 and _01.
+            foreach (var p in prefabs)
+                if (listed.Contains(Path.GetFileName(p.Key)) && p.Key.Split('/')[1] == p.Value.Mesh.Substring(RootOf(p.Value.Mesh).Length).Split('/')[1])
+                    yield return p;
+        }
+
+        private static Dictionary<string, List<object>> TableRules(Dictionary<string, List<string>> byVirt, Dictionary<string, PrefabPart> prefabs,
+            HashSet<string> listed, Dictionary<string, List<JObj>> fileParts, string slug)
+        {
+            var output = new Dictionary<string, List<object>>();
             string Stem(string path) => Path.GetFileNameWithoutExtension(path);
             foreach (var kv in prefabs.Where(p => !listed.Contains(Stem(p.Key))))
             {
@@ -252,15 +268,23 @@ namespace CustomOutfits
                     if (kv.Key.EndsWith(".tex") && !otherVirt.ContainsKey(kv.Key)) otherVirt[kv.Key] = Os(r, "natives", kv.Value[0]);
             }
             var prefabs = PrefabParts(modRoot, byVirt);
+            var listed = CostumeTablePrefabs(modRoot, byVirt);
+            var ownRedirects = CostumeSlotRedirects(prefabs, listed).ToDictionary(p => p.Key, p => p.Value);
+            var baseRedirects = isAddon
+                ? CostumeSlotRedirects(PrefabParts(opts.BaseRoot, baseVirt), CostumeTablePrefabs(opts.BaseRoot, baseVirt)).ToDictionary(p => p.Key, p => p.Value)
+                : new Dictionary<string, PrefabPart>();
+            var redirects = new Dictionary<string, PrefabPart>(baseRedirects);
+            foreach (var p in ownRedirects) redirects[p.Key] = p.Value;
+            var redirectMeshes = new HashSet<string>(redirects.Values.Select(p => p.Mesh));
             // the mod changes how the game builds a costume (its own costume prefabs): the part is not dressed (the mod's mesh
             // there is not what the game shows; Fiorayne's cha104_01 is for the figure viewer only, and putting it on the part
             // crashed the game), the costume table is changed at runtime instead (game/re4/table.lua): a prefab of the game that
             // the mod overrides (not in the mod's own table files) becomes the game's prefab of the part it puts there; in the
             // list with strand hair, the one of the mod's new prefab of the same costume (Fiorayne: cha104_01 -> cha100_20 / cha100_21)
             var fileParts = new Dictionary<string, List<JObj>>();
-            var tableRules = TableRules(modRoot, byVirt, prefabs, fileParts, slug);
-            foreach (var l in parts.Values) l.RemoveAll(x => prefabs.ContainsKey(x.Key));
-            prefabs.Clear();
+            var tableRules = TableRules(byVirt, prefabs, listed, fileParts, slug);
+            foreach (var l in parts.Values)
+                l.RemoveAll(x => prefabs.ContainsKey(x.Key) && !redirectMeshes.Contains(x.Root + x.Key + ".mesh"));
             // where a file goes: custom_outfits/<slug>/<its game path> (character files in the game's spelling, others as in the mod)
             string Spell(string virt)
             {
@@ -287,7 +311,8 @@ namespace CustomOutfits
             var usedTex = new HashSet<string>();
             void Copy(string virt, byte[] data = null)
             {
-                foreach (var rel in byVirt.TryGetValue(virt, out var mineRel) ? mineRel : baseVirt[virt])
+                bool mine = byVirt.TryGetValue(virt, out var files);
+                foreach (var rel in mine ? files : baseVirt[virt])
                 {
                     string ver = Path.GetFileName(rel).Substring(Path.GetFileName(StripVer(rel)).Length);
                     string dst = "natives/STM/" + Custom(slug, virt) + ver;
@@ -297,7 +322,7 @@ namespace CustomOutfits
                     string path = Os(outRoot, dst);
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
                     if (data != null) File.WriteAllBytes(path, data);
-                    else File.Copy(Os(modRoot, "natives", rel), path, true);
+                    else File.Copy(Os(mine ? modRoot : opts.BaseRoot, "natives", rel), path, true);
                 }
             }
 
@@ -314,8 +339,90 @@ namespace CustomOutfits
                 File.Copy(src, path, true);
             }
 
+            byte[] ReadMdf(string virt) => byVirt.TryGetValue(virt, out var rel)
+                ? File.ReadAllBytes(Os(modRoot, "natives", rel[0]))
+                : File.ReadAllBytes(Os(opts.BaseRoot, "natives", baseVirt[virt][0]));
+
+            var materialCopies = new Dictionary<string, MaterialCopy>();
+            MaterialCopy WriteMdf(string virt, byte[] src, bool own)
+            {
+                if (materialCopies.TryGetValue(virt, out var existing)) return existing;
+                try
+                {
+                    var textures = Mdf2.Parse(src).SelectMany(m => m.Textures).Select(t => t.Path.Replace('\\', '/').ToLowerInvariant()).ToList();
+                    if (!own && !textures.Any(byVirt.ContainsKey)) return null;
+                    var material = new MaterialCopy { Source = src, Data = Mdf2.RewriteTexturePaths(src, MapTex, out _) };
+                    Copy(virt, material.Data);
+                    foreach (var texture in textures.Where(byVirt.ContainsKey)) { Copy(texture); usedTex.Add(texture); }
+                    materialCopies.Add(virt, material);
+                    return material;
+                }
+                catch (Exception ex) { throw new IOException(virt + ": " + ex.Message, ex); }
+            }
+
+            List<object> TextureLayer(IEnumerable<MaterialCopy> materials)
+            {
+                var tex = new List<object>();
+                foreach (var material in materials)
+                    tex.AddRange((List<object>)Layers.Make(false, false, false, false, material.Source, material.Data,
+                        "custom_outfits/" + slug, _ => false).First(kv => kv.Key == "tex").Value);
+                return tex;
+            }
+
+            string RedirectResource(string virt, bool copyBase = false)
+            {
+                if (byVirt.ContainsKey(virt) || (copyBase && baseVirt.ContainsKey(virt)))
+                {
+                    Copy(virt);
+                    return Custom(slug, virt);
+                }
+                return baseVirt.ContainsKey(virt) ? Custom(opts.BaseSlug, virt) : GamePath(virt);
+            }
+
+            JObj RedirectedPart(string key, PrefabPart prefab)
+            {
+                baseRedirects.TryGetValue(key, out var inherited);
+                bool ownRedirect = isAddon && ownRedirects.ContainsKey(key);
+                bool meshChanged = ownRedirect && inherited?.Mesh != prefab.Mesh;
+                bool materialChanged = ownRedirect && inherited?.Mdf != prefab.Mdf;
+                var part = new JObj().Set("game", key).Set("mesh", RedirectResource(prefab.Mesh, meshChanged));
+                string mdf = prefab.Mdf;
+                var names = new List<string>();
+                var layer = new List<MaterialCopy>();
+                bool ownMdf = mdf != null && byVirt.ContainsKey(mdf);
+                if (mdf != null)
+                {
+                    string file = GamePath(mdf);
+                    if (ownMdf || baseVirt.ContainsKey(mdf))
+                    {
+                        var copy = WriteMdf(mdf, ReadMdf(mdf), ownMdf || materialChanged);
+                        file = Custom(copy != null ? slug : opts.BaseSlug, mdf);
+                        if (copy != null) layer.Add(copy);
+                    }
+                    part.Set("mdf_dir", file.Substring(0, file.LastIndexOf('/') + 1));
+                    names.Add(Path.GetFileNameWithoutExtension(file));
+                }
+                part.Set("mdfs", names);
+                if (prefab.Chain != null)
+                {
+                    part.Set("chain", RedirectResource(prefab.Chain));
+                    usedChains.Add(prefab.Chain);
+                }
+                if (prefab.Gpuc != null) part.Set("gpuc", RedirectResource(prefab.Gpuc));
+                if (isAddon)
+                {
+                    var own = new List<string>();
+                    if (ownMdf || materialChanged) own.Add("mdf");
+                    if (byVirt.ContainsKey(prefab.Mesh) || meshChanged) own.Add("mesh");
+                    part.Set("layer", new JObj().Set("own", own).Set("tex", own.Contains("mdf") ? new List<object>() : TextureLayer(layer)));
+                }
+                return part;
+            }
+
             string jsonDir = Os(outRoot ?? ".", "reframework/data/CustomOutfits/outfits");
-            var chars = parts.Keys.Union(baseParts.Keys).Union(fileParts.Keys).OrderBy(c => c).ToList();
+            var redirectChars = redirects.Keys.Where(k => Dirs.ContainsKey(k.Split('/')[0])).GroupBy(k => Dirs[k.Split('/')[0]])
+                .ToDictionary(g => g.Key, g => g.ToList());
+            var chars = parts.Keys.Union(baseParts.Keys).Union(fileParts.Keys).Union(redirectChars.Keys).OrderBy(c => c).ToList();
             foreach (var ch in chars)
             {
                 if (opts.Disabled.Contains(ch + "|body")) continue;
@@ -340,23 +447,30 @@ namespace CustomOutfits
                     string MdfVirt(string n) => (folder + n + ".mdf2").ToLowerInvariant();
                     bool own = p != null && p.Mdfs.Count > 0 || b != null && b.Mdfs.Any(n => byVirt.ContainsKey(MdfVirt(n)));
                     var from = p != null && p.Mdfs.Count > 0 ? p.Mdfs : b != null ? b.Mdfs : new List<string>();
-                    var rewritten = new List<Tuple<byte[], byte[]>>();
+                    var rewritten = new List<MaterialCopy>();
+                    var writtenNames = new List<string>();
+                    string primary = Path.GetFileName(key);
                     foreach (var n in from)
                     {
                         string virt = MdfVirt(n);
-                        bool modHas = byVirt.ContainsKey(virt);
-                        byte[] src = File.ReadAllBytes(modHas ? Os(modRoot, "natives", byVirt[virt][0]) : Os(opts.BaseRoot, "natives", baseVirt[virt][0]));
-                        var texs = Mdf2.Parse(src).SelectMany(m => m.Textures).Select(t => t.Path.Replace('\\', '/').ToLowerInvariant()).ToList();
-                        if (!own && !texs.Any(byVirt.ContainsKey)) continue; // (the add-on brings none of its textures)
-                        byte[] data;
-                        try { data = Mdf2.RewriteTexturePaths(src, MapTex, out _); }
-                        catch (Exception ex) { throw new IOException(n + ".mdf2: " + ex.Message); }
-                        rewritten.Add(Tuple.Create(src, data));
-                        Copy(virt, data);
-                        foreach (var tv in texs) if (byVirt.ContainsKey(tv)) { Copy(tv); usedTex.Add(tv); }
+                        byte[] src = ReadMdf(virt);
+                        if (!Mdf2.HasHeader(src) && n.StartsWith(primary + "_", StringComparison.OrdinalIgnoreCase)
+                            && from.Contains(primary, StringComparer.OrdinalIgnoreCase) && Mdf2.HasHeader(ReadMdf(MdfVirt(primary))))
+                        {
+                            report.Warnings.Add($"{virt}: unreadable material variant. The part will use {primary}.mdf2 instead.");
+                            continue;
+                        }
+                        var copy = WriteMdf(virt, src, own);
+                        if (copy == null) continue; // the add-on brings none of its textures
+                        rewritten.Add(copy);
+                        writtenNames.Add(n);
                     }
-                    if (own || rewritten.Count > 0) { mdfs = from; mdfDir = Custom(slug, folder); changed = true; }
-                    else if (b != null && b.Mdfs.Count > 0) { mdfs = b.Mdfs; mdfDir = Custom(opts.BaseSlug, folder); }
+                    if (writtenNames.Count > 0) { mdfs = writtenNames; mdfDir = Custom(slug, folder); changed = true; }
+                    else if (b != null && b.Mdfs.Count > 0)
+                    {
+                        mdfs = b.Mdfs.Where(n => Mdf2.HasHeader(ReadMdf(MdfVirt(n)))).ToList();
+                        mdfDir = Custom(opts.BaseSlug, folder);
+                    }
                     else { mdfs = new List<string>(); mdfDir = null; }
                     var e = new JObj().Set("game", key).Set("mesh", mesh);
                     if (mdfDir != null) e.Set("mdf_dir", mdfDir);
@@ -380,18 +494,17 @@ namespace CustomOutfits
                     // add-on: what it changes over the option, so several can be worn at once (Lib/Layers.cs)
                     if (isAddon)
                     {
-                        // (every texture the add-on brings is its own, even one equal to the option's: "Stockings Remove Garter
-                        // Belt" brings back the option's transparent garter belt over "Stockings", as Fluffy's load order would)
-                        bool SameAsBase(string tv) => false;
-                        var tex = new List<object>();
-                        foreach (var r in rewritten)
-                            tex.AddRange((List<object>)Layers.Make(false, false, false, false, r.Item1, r.Item2, "custom_outfits/" + slug, SameAsBase).First(kv => kv.Key == "tex").Value);
                         var ownList = new List<object>();
                         if (own) ownList.Add("mdf");
                         if (p != null && p.Mesh) ownList.Add("mesh");
-                        e.Set("layer", new JObj().Set("own", ownList).Set("tex", own ? new List<object>() : tex));
+                        e.Set("layer", new JObj().Set("own", ownList).Set("tex", own ? new List<object>() : TextureLayer(rewritten)));
                     }
-                    list.Add(e);
+                    if (!redirects.ContainsKey(key)) list.Add(e);
+                }
+                if (redirectChars.TryGetValue(ch, out var slots))
+                {
+                    list.InsertRange(0, slots.Select(key => RedirectedPart(key, redirects[key])));
+                    changed |= slots.Any(ownRedirects.ContainsKey);
                 }
                 // parts that wear other game files (see TableRules)
                 if (fileParts.TryGetValue(ch, out var fps)) { list.AddRange(fps); changed = true; }
