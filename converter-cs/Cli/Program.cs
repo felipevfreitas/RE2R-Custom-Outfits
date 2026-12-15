@@ -26,7 +26,7 @@ namespace CustomOutfits.Cli
                 {
                     case "convert":
                     {
-                        var rep = Converter.Convert(args[1], args[2], args[3], args[4], new ConvertOptions { GameDir = Game(5) });
+                        var rep = Re2.Convert(args[1], args[2], args[3], args[4], new ConvertOptions { GameDir = Game(5) });
                         foreach (var u in rep.Units)
                             Console.WriteLine($"{u.Character,-7} {u.Part,-5} {u.Dir,-18} \"{u.V.Label}\" direct:[{string.Join(",", u.V.Direct)}] costumes:[{string.Join(",", u.V.Costumes)}] mdf2:{u.MdfSource}");
                         Console.WriteLine("copied: " + rep.Copied);

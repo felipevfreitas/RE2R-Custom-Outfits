@@ -127,6 +127,6 @@ namespace CustomOutfits
 
         internal static ConvertReport ConvertOption(string game, string root, string outRoot, string slug, string name, ConvertOptions o) =>
             game == "re3" ? Re3.Convert(root, outRoot, slug, name, o) : game == "re4" ? Re4.Convert(root, outRoot, slug, name, o)
-            : Converter.Convert(root, outRoot, slug, name, o);
+            : Re2.Convert(root, outRoot, slug, name, o);
     }
 }

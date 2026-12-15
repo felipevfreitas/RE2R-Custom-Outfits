@@ -11,9 +11,9 @@
     <!-- .NET Framework 4.8 ships with Windows 10/11: nothing for the user to install -->
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)Lib\*.cs" Link="Lib\%(Filename)%(Extension)" />
-    <!-- thumbnail poses (made in Blender, research/render/poses): Lib/Poses/<character>.json -->
-    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Lib\Poses\*.json" LogicalName="pose.%(Filename)" />
+    <Compile Include="$(MSBuildThisFileDirectory)Lib\**\*.cs" Link="Lib\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- thumbnail poses (made in Blender, research/render/poses): Lib/Pictures/Poses/<character>.json -->
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Lib\Pictures\Poses\*.json" LogicalName="pose.%(Filename)" />
   </ItemGroup>
   <ItemGroup>
     <!-- 0.50.7: fixes the "zip slip" flaw (GHSA-6c8g-7p36-r338) of versions < 0.48; includes zstd -->
