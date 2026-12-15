@@ -11,6 +11,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace CustomOutfits
@@ -116,6 +117,9 @@ namespace CustomOutfits
             }
             return mats;
         }
+
+        internal static IEnumerable<string> TexturePaths(byte[] data) =>
+            Parse(data).SelectMany(material => material.Textures).Select(texture => texture.Path);
 
         /// <summary>map(path) returns the new path, or null to keep it. mmtrMap (optional): the same for the master material
         /// of each material (mods ported from RE3 bring their own, e.g. MasterMaterial/Master/Record_Player_Cloth_RE3.mmtr).</summary>

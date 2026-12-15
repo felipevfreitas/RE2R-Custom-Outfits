@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Text.RegularExpressions;
 
 namespace CustomOutfits
 {
@@ -43,8 +42,7 @@ namespace CustomOutfits
         // copies a texture, fixing it on the way; returns what was fixed (null = plain copy)
         public static string CopyFixed(string src, string dst)
         {
-            var m = Regex.Match(dst, @"\.tex\.(\d+)$", RegexOptions.IgnoreCase);
-            if (!m.Success || !int.TryParse(m.Groups[1].Value, out int ver)) { File.Copy(src, dst, true); return null; }
+            if (!ModFiles.TryTextureVersion(dst, out int ver)) { File.Copy(src, dst, true); return null; }
             byte[] b = File.ReadAllBytes(src);
             byte[] f = Fix(b, ver, out string what);
             File.WriteAllBytes(dst, f ?? b);

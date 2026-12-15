@@ -204,5 +204,11 @@ namespace CustomOutfits
             string o = OtherPlatform(p);
             return o != null && Exists(o);
         }
+
+        internal bool HasTexture(string platform, string virtualPath, string version)
+        {
+            string file = virtualPath + "." + version;
+            return ExistsAny($"natives/{platform}/{file}") || ExistsAny($"natives/{platform}/streaming/{file}");
+        }
     }
 }

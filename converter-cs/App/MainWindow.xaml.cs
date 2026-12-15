@@ -1520,7 +1520,11 @@ namespace CustomOutfits
         private void ShowFile_Click(object sender, RoutedEventArgs e)
         {
             string first = _lastOutputs.FirstOrDefault(File.Exists);
-            if (first != null) Process.Start("explorer.exe", "/select,\"" + first + "\"");
+            if (first != null)
+            {
+                string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                Process.Start(explorer, "/select,\"" + first + "\"");
+            }
         }
 
         private void Another_Click(object sender, RoutedEventArgs e) => Show(_items.Count > 0 ? PlanView : EmptyView);

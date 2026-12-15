@@ -30,6 +30,11 @@ namespace CustomOutfits
             if (mesh) own.Add("mesh");
             if (skin) own.Add("skin");
             if (chain) own.Add("chain");
+            return new JObj().Set("own", own).Set("tex", TextureOverrides(origMdf, newMdf, ownPrefix, sameAsBase));
+        }
+
+        internal static List<object> TextureOverrides(byte[] origMdf, byte[] newMdf, string ownPrefix, Func<string, bool> sameAsBase)
+        {
             var tex = new List<object>();
             if (origMdf != null && newMdf != null)
             {
@@ -47,7 +52,7 @@ namespace CustomOutfits
                         tex.Add(new List<object> { b[m].Name, b[m].Textures[t].Type, np });
                     }
             }
-            return new JObj().Set("own", own).Set("tex", tex);
+            return tex;
         }
     }
 }

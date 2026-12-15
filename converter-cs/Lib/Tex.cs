@@ -221,6 +221,17 @@ namespace CustomOutfits
             finally { bmp.UnlockBits(data); }
         }
 
+        // Keep the game's original texture and read the dimensions for the outfit JSON.
+        internal static void CopyThumbnail(string source, string destination, out int width, out int height)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(destination));
+            File.Copy(source, destination, true);
+            var header = new byte[12];
+            using (var stream = File.OpenRead(source)) stream.Read(header, 0, header.Length);
+            width = BitConverter.ToUInt16(header, 8);
+            height = BitConverter.ToUInt16(header, 10);
+        }
+
         /// <summary>Thumbnail of a mod: image → .tex in the given version. False if the image can't be read.</summary>
         /// <param name="alpha">keep transparency (BC3): drawn outfit pictures with a transparent background</param>
         public static bool WriteThumbnail(string image, string outFile, int version, out int w, out int h, int maxSide = 1024, bool alpha = false)
