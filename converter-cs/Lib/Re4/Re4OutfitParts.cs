@@ -168,17 +168,18 @@ namespace CustomOutfits
                 if (mdfDir != null) e.Set("mdf_dir", mdfDir);
                 e.Set("mdfs", mdfs.Cast<object>().ToList());
                 // the GPU cloth the mod brings for its mesh ("cha1/cha104/cha104_01.gpuc", or in the part's folder): the game's
-                // cloth left on a mesh that differs crashed the game (Fiorayne armor, 2026-12-12)
+                // cloth left on a mesh that differs crashed the game (Fiorayne armor, 2026-12-12); also next to the character
+                // folder ("cha1/cha100_01.gpuc": the Lady's jacket, dropped before, 2026-12-15)
                 if (p != null && p.Mesh)
                 {
                     string file = key.Substring(key.LastIndexOf('/') + 1);
                     string up = folder.Substring(0, folder.TrimEnd('/').LastIndexOf('/') + 1);
-                    string gv = new[] { (up + file + ".gpuc").ToLowerInvariant(), (folder + file + ".gpuc").ToLowerInvariant() }
-                        .FirstOrDefault(byVirt.ContainsKey);
+                    string top = up.Substring(0, up.TrimEnd('/').LastIndexOf('/') + 1);
+                    string gv = new[] { up + file + ".gpuc", folder + file + ".gpuc", top + file + ".gpuc" }
+                        .Select(x => x.ToLowerInvariant()).FirstOrDefault(byVirt.ContainsKey);
                     if (gv != null) { resources.Copy(gv); e.Set("gpuc", resources.CustomPath(slug, gv)); }
                     // its physics (chain): the game's copy is next to the character folder (cha1/cha104_00.chain, the path the
                     // costume prefab names); also in the costume or the part's folder. Fiorayne's armor cape, 2026-12-12
-                    string top = up.Substring(0, up.TrimEnd('/').LastIndexOf('/') + 1);
                     string cv = new[] { top + file + ".chain", up + file + ".chain", folder + file + ".chain" }
                         .Select(x => x.ToLowerInvariant()).FirstOrDefault(byVirt.ContainsKey);
                     if (cv != null)

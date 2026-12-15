@@ -9,7 +9,7 @@
     <AssemblyName>Wardrobe-Converter</AssemblyName>
     <Product>Wardrobe Converter</Product>
     <AssemblyTitle>Wardrobe Converter</AssemblyTitle>
-    <Version>2.4.3</Version>
+    <Version>2.4.4</Version>
     <Description>Converts skin mods for the Resident Evil 2, 3 and 4 remakes so they no longer replace the original outfits.</Description>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <DebugType>none</DebugType>
