@@ -41,8 +41,8 @@ The original mod is never modified unless you choose **Save over original**.
 Requirements: Windows and the [.NET SDK 8](https://dotnet.microsoft.com/download/dotnet/8.0) (or newer). The program targets .NET Framework 4.8; the reference assemblies come from NuGet, so no extra targeting pack is needed.
 
 ```
-git clone https://github.com/felipevfreitas/RE2R-Custom-Outfits.git
-cd RE2R-Custom-Outfits/converter-cs/App
+git clone https://github.com/felipevfreitas/Wardrobe-Converter.git
+cd Wardrobe-Converter/converter-cs/App
 dotnet build -c Release
 ```
 

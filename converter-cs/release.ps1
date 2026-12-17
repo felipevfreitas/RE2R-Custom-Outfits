@@ -52,7 +52,7 @@ if ($Publish) {
     $body = @"
 Download **Wardrobe-Converter.zip**, extract it to a folder and run ``Wardrobe-Converter.exe``. Keep ``Wardrobe-Converter.exe.config``, ``lib\`` and ``assets\`` in the same folder.
 
-This project uses the [SignPath Foundation](https://signpath.org/) for open-source code signing (see the [Code signing policy](https://github.com/felipevfreitas/RE2R-Custom-Outfits#code-signing-policy)).
+This project uses the [SignPath Foundation](https://signpath.org/) for open-source code signing (see the [Code signing policy](https://github.com/felipevfreitas/Wardrobe-Converter#code-signing-policy)).
 
 $Notes
 "@
