@@ -13,11 +13,11 @@ namespace CustomOutfits
         private readonly Re4CostumeTables costumeTables;
         private readonly ConvertReport report;
         private readonly string slug, baseSlug;
-        private readonly bool isAddon;
+        private readonly bool isAddon, sharedBase;
         private readonly HashSet<string> usedChains = new HashSet<string>();
 
         internal Re4OutfitParts(Dictionary<string, List<NativeFile>> byVirt, Dictionary<string, List<NativeFile>> baseVirt,
-            Re4Resources resources, Re4CostumeTables costumeTables, ConvertReport report, string slug, string baseSlug, bool isAddon)
+            Re4Resources resources, Re4CostumeTables costumeTables, ConvertReport report, string slug, string baseSlug, bool isAddon, bool sharedBase = false)
         {
             this.byVirt = byVirt;
             this.baseVirt = baseVirt;
@@ -27,6 +27,7 @@ namespace CustomOutfits
             this.slug = slug;
             this.baseSlug = baseSlug;
             this.isAddon = isAddon;
+            this.sharedBase = sharedBase;
         }
 
         internal sealed class Part
@@ -111,10 +112,84 @@ namespace CustomOutfits
             return part;
         }
 
+        private (JObj Part, bool Changed) WriteModPrefabPart(Re4CostumeTables.ModPrefabPart item)
+        {
+            var pp = item.Prefab;
+            string key = item.Key;
+            bool ownMesh = byVirt.ContainsKey(pp.Mesh);
+            string mesh = ownMesh ? resources.CustomPath(slug, pp.Mesh) : resources.CustomPath(baseSlug, pp.Mesh);
+            if (ownMesh) resources.Copy(pp.Mesh);
+
+            bool ownMdf = pp.Mdf != null && byVirt.ContainsKey(pp.Mdf);
+            bool baseMdf = !ownMdf && pp.Mdf != null && baseVirt.ContainsKey(pp.Mdf);
+            var rewritten = new List<Re4Resources.MaterialCopy>();
+            string mdfPath = null, mdfName = null;
+            if (ownMdf)
+            {
+                resources.WriteMdf(pp.Mdf, resources.ReadMdf(pp.Mdf), true);
+                mdfPath = resources.CustomPath(slug, pp.Mdf);
+                mdfName = resources.FileName(pp.Mdf);
+            }
+            else if (baseMdf)
+            {
+                var copy = resources.WriteMdf(pp.Mdf, resources.ReadMdf(pp.Mdf), false);
+                if (copy != null)
+                {
+                    rewritten.Add(copy);
+                    mdfPath = resources.CustomPath(slug, pp.Mdf);
+                }
+                else mdfPath = resources.CustomPath(baseSlug, pp.Mdf);
+                mdfName = resources.FileName(pp.Mdf);
+            }
+            else if (pp.Mdf != null && Re4.InChar(pp.Mdf))
+            {
+                mdfPath = Re4.GamePath(pp.Mdf);
+                mdfName = Path.GetFileNameWithoutExtension(mdfPath);
+            }
+
+            var part = new JObj().Set("game", key).Set("mesh", mesh);
+            if (mdfPath != null)
+            {
+                part.Set("mdf_dir", mdfPath.Substring(0, mdfPath.LastIndexOf('/') + 1));
+                part.Set("mdfs", new List<object> { mdfName });
+            }
+            else part.Set("mdfs", new List<object>());
+
+            bool ownChain = pp.Chain != null && byVirt.ContainsKey(pp.Chain);
+            if (ownChain)
+            {
+                resources.Copy(pp.Chain);
+                usedChains.Add(pp.Chain);
+                part.Set("chain", resources.CustomPath(slug, pp.Chain));
+            }
+            else if (pp.Chain != null && baseVirt.ContainsKey(pp.Chain)) part.Set("chain", resources.CustomPath(baseSlug, pp.Chain));
+            else if (pp.Chain != null && Re4.InChar(pp.Chain)) part.Set("chain", Re4.GamePath(pp.Chain));
+
+            bool ownGpuc = pp.Gpuc != null && byVirt.ContainsKey(pp.Gpuc);
+            if (ownGpuc)
+            {
+                resources.Copy(pp.Gpuc);
+                part.Set("gpuc", resources.CustomPath(slug, pp.Gpuc));
+            }
+            else if (pp.Gpuc != null && baseVirt.ContainsKey(pp.Gpuc)) part.Set("gpuc", resources.CustomPath(baseSlug, pp.Gpuc));
+            else if (pp.Gpuc != null && Re4.InChar(pp.Gpuc)) part.Set("gpuc", Re4.GamePath(pp.Gpuc));
+
+            if (isAddon)
+            {
+                var own = new List<object>();
+                if (ownMdf) own.Add("mdf");
+                if (ownMesh) own.Add("mesh");
+                part.Set("layer", new JObj().Set("own", own).Set("tex", ownMdf ? new List<object>() : resources.TextureLayer(rewritten)));
+            }
+            bool partChanged = item.OwnPrefab || ownMesh || ownMdf || rewritten.Count > 0 || ownChain || ownGpuc;
+            return (part, partChanged);
+        }
+
         // A null result means this option makes no changes that warrant an outfit manifest for the character.
         internal List<object> Build(string character, List<Part> mine, List<Part> theirs, List<string> slots)
         {
             var list = new List<object>();
+            var emittedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool changed = false;
             var keys = mine.Select(p => p.Key).Union(theirs.Select(p => p.Key)).OrderBy(k => k, StringComparer.Ordinal);
             foreach (var key in keys)
@@ -197,18 +272,43 @@ namespace CustomOutfits
                     if (p != null && p.Mesh) ownList.Add("mesh");
                     e.Set("layer", new JObj().Set("own", ownList).Set("tex", own ? new List<object>() : resources.TextureLayer(rewritten)));
                 }
-                if (!costumeTables.IsRedirected(key)) list.Add(e);
+                if (!costumeTables.IsRedirected(key)) { list.Add(e); emittedKeys.Add(key); }
             }
             if (slots != null)
             {
                 list.InsertRange(0, slots.Select(WriteRedirectedPart));
+                foreach (var s in slots) emittedKeys.Add(s);
                 changed |= slots.Any(costumeTables.IsOwnRedirect);
             }
             // parts that wear other character files (from the mod or the game)
             if (costumeTables.FileParts.TryGetValue(character, out var fileParts))
             {
                 list.AddRange(fileParts);
+                foreach (var fp in fileParts)
+                    if (fp.FirstOrDefault(p => p.Key == "game").Value is string gk) emittedKeys.Add(gk);
                 changed = true;
+            }
+            if (costumeTables.ModFileParts.TryGetValue(character, out var modFileParts))
+            {
+                var pending = modFileParts.Where(x => !emittedKeys.Contains(x.Key)).ToList();
+                var built = pending.Select(x => (Item: x, Built: WriteModPrefabPart(x))).ToList();
+                foreach (var x in built)
+                {
+                    list.Add(x.Built.Part);
+                    emittedKeys.Add(x.Item.Key);
+                    changed |= x.Built.Changed;
+                }
+                if (changed && sharedBase)
+                {
+                    foreach (var x in pending)
+                    {
+                        var pp = x.Prefab;
+                        if (!byVirt.ContainsKey(pp.Mesh) && baseVirt.ContainsKey(pp.Mesh)) resources.CopyBase(pp.Mesh);
+                        if (pp.Mdf != null && baseVirt.ContainsKey(pp.Mdf)) resources.WriteBaseMdf(pp.Mdf);
+                        if (pp.Chain != null && baseVirt.ContainsKey(pp.Chain)) resources.CopyBase(pp.Chain);
+                        if (pp.Gpuc != null && baseVirt.ContainsKey(pp.Gpuc)) resources.CopyBase(pp.Gpuc);
+                    }
+                }
             }
             return changed ? list : null;
         }

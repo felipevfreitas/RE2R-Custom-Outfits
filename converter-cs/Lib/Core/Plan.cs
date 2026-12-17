@@ -41,6 +41,7 @@ namespace CustomOutfits
         public string AddonInput; // it comes from this add-on (window), else from the mod itself
         public string Root, Name, Slug, Author, Version, Screenshot;
         public bool IsAddon; // modinfo.ini with "addonfor=": add-on (face/hair) of another option of the mod
+        public bool SharedBase; // BaseRoot is a shared-asset base folder not emitted as its own option
         public string BaseRoot, BaseSlug; // the option it is an add-on for (its files the add-on does not bring come from there)
         public List<PlanOutfit> Outfits = new List<PlanOutfit>();
         public List<string> Warnings = new List<string>();

@@ -13,18 +13,20 @@ namespace CustomOutfits
             internal byte[] Source, Data;
         }
 
-        private readonly string modRoot, slug;
+        private readonly string modRoot, outRoot, slug;
         private readonly ConvertOptions opts;
         private readonly ResourceCopies copies;
         private readonly Dictionary<string, List<NativeFile>> byVirt, baseVirt;
         private readonly Dictionary<string, string> otherVirt = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> usedTex = new HashSet<string>();
+        private readonly HashSet<string> baseMaterials = new HashSet<string>();
         private readonly Dictionary<string, MaterialCopy> materialCopies = new Dictionary<string, MaterialCopy>();
 
         internal Re4Resources(string modRoot, string outRoot, string slug, ConvertOptions opts, ConvertReport report,
             Dictionary<string, List<NativeFile>> byVirt, Dictionary<string, List<NativeFile>> baseVirt)
         {
             this.modRoot = modRoot;
+            this.outRoot = outRoot;
             this.slug = slug;
             this.opts = opts;
             this.byVirt = byVirt;
@@ -49,6 +51,12 @@ namespace CustomOutfits
         }
 
         internal string CustomPath(string inSlug, string virt) => "custom_outfits/" + inSlug + "/" + Spell(virt);
+
+        internal string FileName(string virt)
+        {
+            var files = byVirt.TryGetValue(virt, out var own) ? own : baseVirt.TryGetValue(virt, out var inherited) ? inherited : null;
+            return files != null ? Path.GetFileNameWithoutExtension(ModFiles.StripVer(Path.GetFileName(files[0].Rel))) : Path.GetFileNameWithoutExtension(virt);
+        }
 
         private static string TextureKey(string path) => path.Replace('\\', '/').ToLowerInvariant();
 
@@ -84,6 +92,46 @@ namespace CustomOutfits
                 if (data != null) File.WriteAllBytes(path, data);
                 else File.Copy(file.FullPath(mine ? modRoot : opts.BaseRoot), path, true);
             }
+        }
+
+        // Write shared base files once under BaseSlug when sibling options share an unemitted base folder.
+        internal void CopyBase(string virt, byte[] data = null)
+        {
+            if (!baseVirt.TryGetValue(virt, out var files)) return;
+            foreach (var file in files)
+            {
+                string dst = "natives/STM/" + CustomPath(opts.BaseSlug, virt) + ModFiles.VersionSuffix(file.Rel);
+                string path = copies.PrepareOnce(dst, dst);
+                if (path == null || File.Exists(path)) continue;
+                if (data != null) File.WriteAllBytes(path, data);
+                else File.Copy(file.FullPath(opts.BaseRoot), path, true);
+            }
+        }
+
+        internal void WriteBaseMdf(string virt)
+        {
+            if (!baseVirt.ContainsKey(virt) || !baseMaterials.Add(virt)) return;
+            try
+            {
+                byte[] source = File.ReadAllBytes(baseVirt[virt][0].FullPath(opts.BaseRoot));
+                var textures = Mdf2.TexturePaths(source).Select(TextureKey).ToList();
+                byte[] data = Mdf2.RewriteTexturePaths(source, path =>
+                {
+                    string key = TextureKey(path);
+                    if (baseVirt.ContainsKey(key)) return CustomPath(opts.BaseSlug, key);
+                    if (otherVirt.TryGetValue(key, out var src))
+                    {
+                        string dst = "natives/STM/" + CustomPath(opts.BaseSlug, key) + ModFiles.VersionSuffix(src);
+                        string pathOut = copies.PrepareOnce(dst, dst);
+                        if (pathOut != null && !File.Exists(pathOut)) File.Copy(src, pathOut, true);
+                        return CustomPath(opts.BaseSlug, key);
+                    }
+                    return null;
+                }, out _);
+                CopyBase(virt, data);
+                foreach (var texture in textures.Where(baseVirt.ContainsKey)) CopyBase(texture);
+            }
+            catch (Exception ex) { throw new IOException(virt + ": " + ex.Message, ex); }
         }
 
         internal byte[] ReadMdf(string virt) => byVirt.TryGetValue(virt, out var files)

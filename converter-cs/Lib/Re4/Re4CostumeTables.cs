@@ -9,24 +9,55 @@ namespace CustomOutfits
 {
     internal sealed class Re4CostumeTables
     {
+        internal sealed class ModPrefabPart
+        {
+            public string Key;
+            public PrefabPart Prefab;
+            public bool OwnPrefab;
+        }
+
         private readonly Dictionary<string, PrefabPart> prefabs, ownRedirects, baseRedirects, redirects;
         private readonly HashSet<string> redirectMeshes;
         internal readonly Dictionary<string, List<JObj>> FileParts = new Dictionary<string, List<JObj>>();
+        internal readonly Dictionary<string, List<ModPrefabPart>> ModFileParts = new Dictionary<string, List<ModPrefabPart>>();
         internal readonly Dictionary<string, List<object>> Rules;
 
         internal Re4CostumeTables(string modRoot, Dictionary<string, List<NativeFile>> byVirt, string slug,
-            string baseRoot, Dictionary<string, List<NativeFile>> baseVirt)
+            string baseRoot, Dictionary<string, List<NativeFile>> baseVirt,
+            bool isAddon = false, bool sharedBase = false, List<string> otherRoots = null)
         {
-            prefabs = PrefabParts(modRoot, byVirt);
+            Func<string, bool> acceptPath = x => byVirt.ContainsKey(x) || (baseVirt != null && baseVirt.ContainsKey(x));
+            prefabs = PrefabParts(modRoot, byVirt, acceptPath);
             var listed = CostumeTablePrefabs(modRoot, byVirt);
             ownRedirects = CostumeSlotRedirects(prefabs, listed).ToDictionary(p => p.Key, p => p.Value);
+            var basePrefabs = baseRoot != null ? PrefabParts(baseRoot, baseVirt, baseVirt.ContainsKey) : new Dictionary<string, PrefabPart>();
             baseRedirects = baseRoot != null
-                ? CostumeSlotRedirects(PrefabParts(baseRoot, baseVirt), CostumeTablePrefabs(baseRoot, baseVirt)).ToDictionary(p => p.Key, p => p.Value)
+                ? CostumeSlotRedirects(basePrefabs, CostumeTablePrefabs(baseRoot, baseVirt)).ToDictionary(p => p.Key, p => p.Value)
                 : new Dictionary<string, PrefabPart>();
             redirects = new Dictionary<string, PrefabPart>(baseRedirects);
             foreach (var p in ownRedirects) redirects[p.Key] = p.Value;
             redirectMeshes = new HashSet<string>(redirects.Values.Select(p => p.Mesh));
-            Rules = BuildRules(byVirt, prefabs, listed, FileParts, slug);
+
+            var inheritedPrefabs = new Dictionary<string, PrefabPart>();
+            if (isAddon && baseVirt != null)
+            {
+                foreach (var kv in basePrefabs)
+                    if (baseVirt.ContainsKey(kv.Value.Mesh)) inheritedPrefabs[kv.Key] = kv.Value;
+                if (sharedBase && otherRoots != null)
+                {
+                    foreach (var otherRoot in otherRoots.OrderBy(r => r, StringComparer.Ordinal))
+                    {
+                        if (otherRoot == modRoot || otherRoot == baseRoot) continue;
+                        var oVirt = ModFiles.IndexNatives(otherRoot, "stm");
+                        var oPrefabs = PrefabParts(otherRoot, oVirt, x => oVirt.ContainsKey(x) || baseVirt.ContainsKey(x));
+                        foreach (var kv in oPrefabs.OrderBy(x => x.Key, StringComparer.Ordinal))
+                            if (baseVirt.ContainsKey(kv.Value.Mesh) && !inheritedPrefabs.ContainsKey(kv.Key))
+                                inheritedPrefabs[kv.Key] = kv.Value;
+                    }
+                }
+            }
+
+            Rules = BuildRules(byVirt, baseVirt, prefabs, listed, inheritedPrefabs, redirects, isAddon, FileParts, ModFileParts);
         }
 
         // The prefab can dress a different mesh from the one in this slot (e.g. the figure-viewer mesh in Fiorayne).
@@ -51,17 +82,18 @@ namespace CustomOutfits
         // files it names. Fiorayne's armor makes the armor's piece 01 Ashley's hair (cha100_20 + its chain); its own cha104_01
         // mesh is only for the figure viewer, and putting it on the piece crashed the game (2026-12-12)
         internal sealed class PrefabPart { public string Mesh, Mdf, Chain, Gpuc; }
-        private static Dictionary<string, PrefabPart> PrefabParts(string modRoot, Dictionary<string, List<NativeFile>> byVirt)
+        internal static Dictionary<string, PrefabPart> PrefabParts(string modRoot, Dictionary<string, List<NativeFile>> byVirt, Func<string, bool> acceptPath = null)
         {
             var output = new Dictionary<string, PrefabPart>();
             foreach (var k in byVirt.Keys.Where(k => k.EndsWith(".pfb") && k.Contains("/appsystem/character/") && k.Contains("/costume/")))
             {
-                var m = Regex.Match(Path.GetFileNameWithoutExtension(k), @"^(cha(\d))(\d\d)_(\d\d)$");
+                var m = Regex.Match(Path.GetFileNameWithoutExtension(k), @"^(ch[a-z]\d)(\d\d)_(\d\d)$");
                 if (!m.Success) continue;
-                string stem = m.Value, key = "cha" + m.Groups[2].Value + "/" + m.Groups[1].Value + m.Groups[3].Value + "/" + m.Groups[4].Value + "/" + stem;
-                var pp = ReadPrefab(modRoot, byVirt, k);
+                string stem = m.Value, key = m.Groups[1].Value + "/" + m.Groups[1].Value + m.Groups[2].Value + "/" + m.Groups[3].Value + "/" + stem;
+                var pp = ReadPrefab(modRoot, byVirt, k, acceptPath);
                 // (a prefab that keeps the part's own mesh changes nothing here)
-                if (pp == null || pp.Mesh.Substring(Re4.RootOf(pp.Mesh).Length) == key + ".mesh") continue;
+                string meshRoot = pp != null ? Re4.RootOf(pp.Mesh) : null;
+                if (pp == null || (meshRoot != null && pp.Mesh.Substring(meshRoot.Length) == key + ".mesh")) continue;
                 output[key] = pp;
             }
             return output;
@@ -70,14 +102,14 @@ namespace CustomOutfits
         private static string DirOf(string virt) => virt.Substring(Re4.RootOf(virt).Length).Split('/')[0];
 
         // the files a prefab names (its first mesh, mdf2, chain, GPU cloth), or null without a mesh
-        private static PrefabPart ReadPrefab(string modRoot, Dictionary<string, List<NativeFile>> byVirt, string k)
+        private static PrefabPart ReadPrefab(string modRoot, Dictionary<string, List<NativeFile>> byVirt, string k, Func<string, bool> acceptPath)
         {
             byte[] data = File.ReadAllBytes(byVirt[k][0].FullPath(modRoot));
             // (the prefab's objects, after its resource list: that list can keep files the prefab no longer uses; "Ada -
             // Wilhelmina Hair" lists Leon's hair cha000_20 first, its object wears The Mercenaries' Ada hair, 2026-12-13)
             int start = data.Length >= 0x38 ? (int)Math.Min((long)BitConverter.ToUInt64(data, 0x30), data.Length) & ~1 : 0;
             List<string> Strings(int from) => Regex.Matches(Encoding.Unicode.GetString(data, from, (data.Length - from) & ~1), "[ -~]{6,}").Cast<Match>()
-                .Select(x => x.Value.TrimStart('@').Replace('\\', '/').ToLowerInvariant()).Where(x => Re4.InChar(x)).ToList();
+                .Select(x => x.Value.TrimStart('@').Replace('\\', '/').ToLowerInvariant()).Where(x => Re4.InChar(x) || (acceptPath != null && acceptPath(x))).ToList();
             var strs = Strings(start);
             if (!strs.Any(x => x.EndsWith(".mesh"))) strs = Strings(0);
             string First(string ext) => strs.FirstOrDefault(x => x.EndsWith(ext));
@@ -101,14 +133,19 @@ namespace CustomOutfits
         {
             // A costume table can list replacements for existing slots. Ada's Evening Gown swaps cha801_00 and _01.
             foreach (var p in prefabs)
-                if (listed.Contains(Path.GetFileName(p.Key)) && p.Key.Split('/')[1] == p.Value.Mesh.Substring(Re4.RootOf(p.Value.Mesh).Length).Split('/')[1])
+            {
+                string meshRoot = Re4.RootOf(p.Value.Mesh);
+                if (meshRoot != null && listed.Contains(Path.GetFileName(p.Key)) && p.Key.Split('/')[1] == p.Value.Mesh.Substring(meshRoot.Length).Split('/')[1])
                     yield return p;
+            }
         }
 
         // The runtime replaces the game's prefab with the one the mod names. For strand hair it can use a second prefab
         // from the mod's table for that costume (Fiorayne: cha104_01 -> cha100_20 / cha100_21).
-        private static Dictionary<string, List<object>> BuildRules(Dictionary<string, List<NativeFile>> byVirt, Dictionary<string, PrefabPart> prefabs,
-            HashSet<string> listed, Dictionary<string, List<JObj>> fileParts, string slug)
+        private static Dictionary<string, List<object>> BuildRules(Dictionary<string, List<NativeFile>> byVirt,
+            Dictionary<string, List<NativeFile>> baseVirt, Dictionary<string, PrefabPart> prefabs,
+            HashSet<string> listed, Dictionary<string, PrefabPart> inheritedPrefabs, Dictionary<string, PrefabPart> redirects,
+            bool isAddon, Dictionary<string, List<JObj>> fileParts, Dictionary<string, List<ModPrefabPart>> modFileParts)
         {
             var output = new Dictionary<string, List<object>>();
             string Stem(string path) => Path.GetFileNameWithoutExtension(path);
@@ -119,42 +156,25 @@ namespace CustomOutfits
                 var rule = new JObj().Set("replace", stem + ".pfb").Set("normal", Stem(kv.Value.Mesh) + ".pfb")
                     .Set("enhanced", Stem((fresh.Value ?? kv.Value).Mesh) + ".pfb");
                 if (!Re4.Dirs.TryGetValue(kv.Key.Split('/')[0], out var ch)) continue;
-                // files the mod itself brings (Wilhelmina Hair: Ada's story hair cha200_20/21 made The Mercenaries' hair
-                // cha800_20, which the mod replaces too): the part wears the mod's copies, converted with their own part
-                if (byVirt.ContainsKey(kv.Value.Mesh))
+                // files the mod or its base brings (Wilhelmina Hair: cha200_20/21 -> cha800_20; Assignment Ada: cha808_00)
+                if (byVirt.ContainsKey(kv.Value.Mesh) || (baseVirt != null && baseVirt.ContainsKey(kv.Value.Mesh)))
                 {
-                    string Mine(string virt) => "custom_outfits/" + slug + "/" + Re4.GamePath(virt);
-                    var fm = new JObj().Set("game", kv.Key).Set("mesh", Mine(kv.Value.Mesh));
-                    string mdf = kv.Value.Mdf;
-                    if (mdf != null && byVirt.ContainsKey(mdf))
-                    {
-                        string md = Mine(mdf);
-                        fm.Set("mdf_dir", md.Substring(0, md.LastIndexOf('/') + 1))
-                            .Set("mdfs", new List<object> { Path.GetFileNameWithoutExtension(ModFiles.StripVer(Path.GetFileName(byVirt[mdf][0].Rel))) });
-                    }
-                    else if (mdf != null && Re4.InChar(mdf))
-                    {
-                        string md = Re4.GamePath(mdf);
-                        fm.Set("mdf_dir", md.Substring(0, md.LastIndexOf('/') + 1)).Set("mdfs", new List<object> { Path.GetFileNameWithoutExtension(md) });
-                    }
-                    else fm.Set("mdfs", new List<object>());
-                    if (kv.Value.Chain != null) fm.Set("chain", byVirt.ContainsKey(kv.Value.Chain) ? Mine(kv.Value.Chain) : Re4.GamePath(kv.Value.Chain));
-                    if (!fileParts.TryGetValue(ch, out var ml)) fileParts[ch] = ml = new List<JObj>();
-                    if (!ml.Any(x => x.Any(p => p.Key == "game" && (string)p.Value == kv.Key))) ml.Add(fm);
+                    if (!modFileParts.TryGetValue(ch, out var ml)) modFileParts[ch] = ml = new List<ModPrefabPart>();
+                    if (!ml.Any(x => x.Key == kv.Key)) ml.Add(new ModPrefabPart { Key = kv.Key, Prefab = kv.Value, OwnPrefab = true });
                     continue;
                 }
                 // another character's files (HUNK over Leon's Casual: The Mercenaries' HUNK, chi300): the character's costume table
                 // has no prefab of them (the rule found nothing), so the part wears those game files instead
-                if (!Re4.Dirs.TryGetValue(DirOf(kv.Value.Mesh), out var tch) || tch != ch)
+                if (!Re4.InChar(kv.Value.Mesh) || !Re4.Dirs.TryGetValue(DirOf(kv.Value.Mesh), out var tch) || tch != ch)
                 {
-                    var fp = new JObj().Set("game", kv.Key).Set("mesh", Re4.GamePath(kv.Value.Mesh));
+                    var fp = new JObj().Set("game", kv.Key).Set("mesh", Re4.InChar(kv.Value.Mesh) ? Re4.GamePath(kv.Value.Mesh) : kv.Value.Mesh);
                     if (kv.Value.Mdf != null && Re4.InChar(kv.Value.Mdf))
                     {
                         string md = Re4.GamePath(kv.Value.Mdf);
                         fp.Set("mdf_dir", md.Substring(0, md.LastIndexOf('/') + 1)).Set("mdfs", new List<object> { Path.GetFileNameWithoutExtension(md) });
                     }
                     else fp.Set("mdfs", new List<object>());
-                    if (kv.Value.Chain != null) fp.Set("chain", Re4.GamePath(kv.Value.Chain));
+                    if (kv.Value.Chain != null) fp.Set("chain", Re4.InChar(kv.Value.Chain) ? Re4.GamePath(kv.Value.Chain) : kv.Value.Chain);
                     if (!fileParts.TryGetValue(ch, out var fl)) fileParts[ch] = fl = new List<JObj>();
                     // (a costume's prefab variants, cha004_00c/d, name the same files: once)
                     if (!fl.Any(x => x.Any(p => p.Key == "game" && (string)p.Value == kv.Key))) fl.Add(fp);
@@ -162,6 +182,15 @@ namespace CustomOutfits
                 }
                 if (!output.TryGetValue(ch, out var l)) output[ch] = l = new List<object>();
                 l.Add(rule);
+            }
+            if (isAddon)
+            {
+                foreach (var kv in inheritedPrefabs.OrderBy(x => x.Key, StringComparer.Ordinal))
+                {
+                    if (redirects.ContainsKey(kv.Key) || !Re4.Dirs.TryGetValue(kv.Key.Split('/')[0], out var ch)) continue;
+                    if (!modFileParts.TryGetValue(ch, out var ml)) modFileParts[ch] = ml = new List<ModPrefabPart>();
+                    if (!ml.Any(x => x.Key == kv.Key)) ml.Add(new ModPrefabPart { Key = kv.Key, Prefab = kv.Value, OwnPrefab = false });
+                }
             }
             return output;
         }

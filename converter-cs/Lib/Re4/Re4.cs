@@ -45,6 +45,31 @@ namespace CustomOutfits
         // the game's spelling of a character path (the mod may have it in lowercase): "_Chainsaw/Character/ch/cha1/cha100/00/x"
         internal static string GamePath(string virt) { string r = RootOf(virt); return Roots[r] + virt.Substring(r.Length); }
 
+        internal static (HashSet<string> SharedBases, HashSet<string> SlotBinders) FindSharedBases(List<string> roots, Dictionary<string, string> baseOf)
+        {
+            var sharedBases = new HashSet<string>();
+            var slotBinders = new HashSet<string>();
+            foreach (var b in roots.Where(r => baseOf[r] == null && baseOf.Values.Contains(r)))
+            {
+                var bVirt = ModFiles.IndexNatives(b, "stm");
+                if (Re4OutfitParts.Find(bVirt, new List<string>()).Count > 0 || Re4CostumeTables.PrefabParts(b, bVirt, bVirt.ContainsKey).Count > 0)
+                    continue;
+                var binders = new List<string>();
+                foreach (var c in roots.Where(r => baseOf[r] == b))
+                {
+                    var cVirt = ModFiles.IndexNatives(c, "stm");
+                    var cPrefabs = Re4CostumeTables.PrefabParts(c, cVirt, x => cVirt.ContainsKey(x) || bVirt.ContainsKey(x));
+                    if (cPrefabs.Values.Any(pp => bVirt.ContainsKey(pp.Mesh))) binders.Add(c);
+                }
+                if (binders.Count > 0)
+                {
+                    sharedBases.Add(b);
+                    foreach (var c in binders) slotBinders.Add(c);
+                }
+            }
+            return (sharedBases, slotBinders);
+        }
+
         public static ConvertReport Convert(string modRoot, string outRoot, string slug, string displayName, ConvertOptions opts)
         {
             bool dry = opts.DryRun;
@@ -53,20 +78,20 @@ namespace CustomOutfits
             var parts = Re4OutfitParts.Find(byVirt, report.Warnings);
             // add-on: the option it is for, converted into the same package (custom_outfits/<BaseSlug>/...); the parts the add-on
             // doesn't bring are that option's, and a part where it brings only the mesh wears that option's mdf2
-            bool isAddon = opts.HasBase;
-            var baseVirt = isAddon ? ModFiles.IndexNatives(opts.BaseRoot, "stm") : new Dictionary<string, List<NativeFile>>();
+            bool isAddon = opts.HasBase && !opts.Standalone;
+            var baseVirt = opts.HasBase ? ModFiles.IndexNatives(opts.BaseRoot, "stm") : new Dictionary<string, List<NativeFile>>();
             var baseParts = isAddon ? Re4OutfitParts.Find(baseVirt, new List<string>()) : new Dictionary<string, List<Re4OutfitParts.Part>>();
             var resources = new Re4Resources(modRoot, outRoot, slug, opts, report, byVirt, baseVirt);
-            var costumeTables = new Re4CostumeTables(modRoot, byVirt, slug, isAddon ? opts.BaseRoot : null, baseVirt);
+            var costumeTables = new Re4CostumeTables(modRoot, byVirt, slug, opts.HasBase ? opts.BaseRoot : null, baseVirt, isAddon, opts.SharedBase, opts.OtherRoots);
             foreach (var l in parts.Values)
                 l.RemoveAll(x => costumeTables.SuppressMesh(x.Key, x.Root + x.Key + ".mesh"));
-            var outfitParts = new Re4OutfitParts(byVirt, baseVirt, resources, costumeTables, report, slug, opts.BaseSlug, isAddon);
+            var outfitParts = new Re4OutfitParts(byVirt, baseVirt, resources, costumeTables, report, slug, opts.BaseSlug, isAddon, opts.SharedBase);
             if (parts.Count == 0 && !isAddon && byVirt.Keys.Any(k => InChar(k) && k.EndsWith(".tex")))
                 report.Warnings.Add("The mod only replaces textures: this kind of mod is not supported yet in Resident Evil 4.");
 
             string jsonDir = OutfitManifest.DirectoryPath(outRoot);
             var redirectChars = costumeTables.SlotsByCharacter();
-            var chars = parts.Keys.Union(baseParts.Keys).Union(costumeTables.FileParts.Keys).Union(redirectChars.Keys).OrderBy(c => c).ToList();
+            var chars = parts.Keys.Union(baseParts.Keys).Union(costumeTables.FileParts.Keys).Union(costumeTables.ModFileParts.Keys).Union(redirectChars.Keys).OrderBy(c => c).ToList();
             foreach (var ch in chars)
             {
                 if (opts.Disabled.Contains(ch + "|body")) continue;

@@ -7,7 +7,7 @@
     <Prefer32Bit>false</Prefer32Bit>
     <RootNamespace>CustomOutfits</RootNamespace>
     <Product>Wardrobe Converter</Product>
-    <Version>2.4.5</Version>
+    <Version>2.4.6</Version>
     <Company>felipevfreitas</Company>
     <Copyright>Copyright (c) 2026 felipevfreitas</Copyright>
     <!-- Portable PDB keeps the standard PE debug directory cleanly; release.ps1 strips .pdb before zipping -->

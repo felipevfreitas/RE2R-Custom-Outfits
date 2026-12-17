@@ -61,6 +61,8 @@ namespace CustomOutfits
                             GameDir = plan.GameDir,
                             BaseRoot = opt.BaseRoot,
                             BaseSlug = opt.BaseSlug,
+                            SharedBase = opt.SharedBase,
+                            Standalone = !opt.IsAddon && opt.BaseRoot != null,
                             ParentSlug = plan.Options.FirstOrDefault(o => o.Root == opt.BaseRoot && o.IsAddon)?.Slug,
                             OtherRoots = plan.Options.Select(o => o.Root).Where(r => r != opt.Root).ToList(),
                             Package = ModNames.ShortHash(Path.GetFileName(plan.Input.TrimEnd('\\', '/'))),

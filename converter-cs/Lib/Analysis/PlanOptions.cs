@@ -60,32 +60,49 @@ namespace CustomOutfits
                 if (info.TryGetValue("addonfor", out var forName)) optName = ModNames.AddonName(optName, forName);
                 metaOf[root] = (info, optName, slug);
             }
+            var baseOf = new Dictionary<string, string>();
             foreach (var root in roots)
             {
-                var (info, optName, slug) = metaOf[root];
+                var info = metaOf[root].Info;
                 // add-on: the option named by "addonfor=" (when it is in this mod)
-                string baseRoot = null, baseSlug = null;
+                string baseRoot = null;
                 if (info.TryGetValue("addonfor", out var addonFor))
                 {
                     var b = roots.Where(r => r != root && string.Equals(metaOf[r].Info.TryGetValue("name", out var bn) ? bn.Trim() : "", addonFor.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
-                    if (b.Count > 0) { baseRoot = b[0]; baseSlug = metaOf[baseRoot].Slug; }
+                    if (b.Count > 0) baseRoot = b[0];
                 }
                 // an add-on the user gave this mod: for the mod's main folder when its "addonfor=" names none of the mod's
                 if (forcedAddon.Contains(root) && baseRoot == null)
-                {
                     baseRoot = baseRoots.FirstOrDefault(r => !metaOf[r].Info.ContainsKey("addonfor")) ?? baseRoots.FirstOrDefault();
-                    if (baseRoot != null) baseSlug = metaOf[baseRoot].Slug;
-                }
+                baseOf[root] = baseRoot;
+            }
+            var (sharedBases, slotBinders) = game == "re4" ? Re4.FindSharedBases(roots, baseOf) : (new HashSet<string>(), new HashSet<string>());
+            string ScreenshotOf(string r) => metaOf[r].Info.TryGetValue("screenshot", out var sc) && sc.Length > 0 && File.Exists(Path.Combine(r, sc)) ? Path.Combine(r, sc) : null;
+            foreach (var root in roots)
+            {
+                if (sharedBases.Contains(root)) continue;
+                var (info, optName, slug) = metaOf[root];
+                string baseRoot = baseOf[root];
+                string baseSlug = baseRoot != null ? metaOf[baseRoot].Slug : null;
+                bool sharedBase = baseRoot != null && sharedBases.Contains(baseRoot);
+                bool standalone = slotBinders.Contains(root);
                 ConvertReport rep;
-                try { rep = ConverterGames.ConvertOption(game, root, null, slug, optName, new ConvertOptions { DryRun = true, GameDir = gameDir, BaseRoot = baseRoot, BaseSlug = baseSlug, OtherRoots = roots.Where(r => r != root).ToList() }); }
+                try { rep = ConverterGames.ConvertOption(game, root, null, slug, optName, new ConvertOptions { DryRun = true, GameDir = gameDir, BaseRoot = baseRoot, BaseSlug = baseSlug, SharedBase = sharedBase, Standalone = standalone, OtherRoots = roots.Where(r => r != root).ToList() }); }
                 catch (Exception e) { plan.Warnings.Add(optName + ": " + e.Message); continue; }
-                string shot = info.TryGetValue("screenshot", out var sc) && sc.Length > 0 && File.Exists(Path.Combine(root, sc)) ? Path.Combine(root, sc) : null;
+                string shot = ScreenshotOf(root) ?? (standalone && baseRoot != null ? ScreenshotOf(baseRoot) : null);
+                string author = info.TryGetValue("author", out var au) ? au : "";
+                string version = info.TryGetValue("version", out var ve) ? ve : "";
+                if (standalone && baseRoot != null)
+                {
+                    if (string.IsNullOrEmpty(author) && metaOf[baseRoot].Info.TryGetValue("author", out var bau)) author = bau;
+                    if (string.IsNullOrEmpty(version) && metaOf[baseRoot].Info.TryGetValue("version", out var bve)) version = bve;
+                }
                 var opt = new PlanOption
                 {
                     Root = root, Name = optName, Slug = slug, Screenshot = shot,
-                    Author = info.TryGetValue("author", out var au) ? au : "",
-                    Version = info.TryGetValue("version", out var ve) ? ve : "",
-                    IsAddon = info.ContainsKey("addonfor") || forcedAddon.Contains(root), BaseRoot = baseRoot, BaseSlug = baseSlug,
+                    Author = author,
+                    Version = version,
+                    IsAddon = !standalone && (info.ContainsKey("addonfor") || forcedAddon.Contains(root)), SharedBase = sharedBase, BaseRoot = baseRoot, BaseSlug = baseSlug,
                     AddonInput = plan.Addons.FirstOrDefault(x => x.Roots != null && x.Roots.Contains(root))?.Input,
                     Warnings = rep.Warnings,
                 };

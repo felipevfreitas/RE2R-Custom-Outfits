@@ -84,6 +84,8 @@ namespace CustomOutfits
         public HashSet<string> EachEntry = new HashSet<string>(); // "character|body": an entry per outfit in the game's costume menu
         public Dictionary<string, string> VariantNames = new Dictionary<string, string>(); // "character|part|variant key" -> name
         public string BaseRoot, BaseSlug; // add-on (modinfo addonfor=): the option it is for; files the add-on lacks are that option's
+        public bool SharedBase; // BaseRoot is a shared-asset base folder not emitted as its own option
+        public bool Standalone; // uses BaseRoot/BaseSlug for shared assets, but is a standalone outfit rather than an add-on
         public string ParentSlug; // RE4: the add-on is for another add-on (its addonfor= names one): shown inside it, as Fluffy does
         public List<string> OtherRoots = new List<string>(); // the other options of the same mod (RE4: a texture an add-on names but lacks may be another add-on's, as all of them sit in one folder under Fluffy)
         public string Package; // id of the converted package: face/hair of the same mod follow its body in game
