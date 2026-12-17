@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\Common.props" />
+  <PropertyGroup>
+    <AssemblyName>WardrobeConverter.Core</AssemblyName>
+    <AssemblyTitle>Wardrobe Converter Core</AssemblyTitle>
+    <Description>Core conversion library for Wardrobe Converter (Resident Evil 2, 3 and 4 remakes).</Description>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Wardrobe-Converter</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>co-cli</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- thumbnail poses (made in Blender, research/render/poses): copied to assets/poses/ next to the executable -->
+    <Content Include="Pictures\Poses\*.json" CopyToOutputDirectory="PreserveNewest" Link="assets\poses\%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 0.50.7: fixes the "zip slip" flaw (GHSA-6c8g-7p36-r338) of versions < 0.48; includes zstd -->
+    <PackageReference Include="SharpCompress" Version="0.50.7" />
+    <!-- SharpCompress 0.50 was built against these versions, but the package doesn't declare them for net48 -->
+    <PackageReference Include="System.Memory" Version="4.6.3" />
+    <PackageReference Include="System.Buffers" Version="4.6.1" />
+    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.1.2" />
+    <PackageReference Include="System.Numerics.Vectors" Version="4.6.1" />
+    <!-- menu pictures drawn on the GPU (Direct3D 11; Windows' software device WARP when there is none). SharpDX: the
+         last Direct3D wrapper for .NET Framework (managed only: uses Windows' own d3d11.dll and d3dcompiler_47.dll) -->
+    <PackageReference Include="SharpDX.Direct3D11" Version="4.2.0" />
+    <PackageReference Include="SharpDX.D3DCompiler" Version="4.2.0" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+</Project>

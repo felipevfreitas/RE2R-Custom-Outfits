@@ -10,7 +10,7 @@ Downloads are on the [Releases](../../releases) page: `Wardrobe-Converter.zip`.
 
 ## Using the converter
 
-Extract the zip to a folder and run `Wardrobe-Converter.exe` (no install needed; .NET Framework 4.8 is already part of Windows 10/11).
+Extract the zip to a folder and run `Wardrobe-Converter.exe` (keep `Wardrobe-Converter.exe.config`, `lib\` and `assets\` next to it; no install needed; .NET Framework 4.8 is already part of Windows 10/11). To uninstall, delete the extracted folder and optionally remove `%APPDATA%\CustomOutfitsConverter`.
 
 1. Pick the game (Resident Evil 2, 3 or 4). Its folder is found through Steam, or asked for once; the top bar shows the game version (RE2/RE3: DX11 non-RT or DX12 RT) and the start screen lists the costume DLCs you have.
 2. Drag one or more skin mods (`.zip`, `.rar`, `.7z` or a folder) onto the window. Each one gets a tile and is read in the background; mods of another game are refused at once, and mods made for the other game version are flagged.
@@ -54,14 +54,9 @@ The program is created at `converter-cs/App/bin/Release/net48/Wardrobe-Converter
 
 | Path | What it is |
 |---|---|
-| `converter-cs/Lib/Core.cs` | Opening mods, plans, building the package |
-| `converter-cs/Lib/Convert.cs` | RE2 conversion |
-| `converter-cs/Lib/Re3.cs` | RE3 costume tables and conversion |
-| `converter-cs/Lib/Re4.cs` | RE4 conversion |
-| `converter-cs/Lib/Mdf2.cs` | Reading and rewriting texture paths in `.mdf2` materials |
-| `converter-cs/Lib/Pak.cs` | Reading original files from the game's `.pak` archives |
-| `converter-cs/Lib/Costumes.cs` | RE2 costume tables from the game's prefabs |
-| `converter-cs/App` | The WPF window |
+| `converter-cs/Lib` | Core library (`WardrobeConverter.Core.dll`): mod analysis, conversion, `.pak`/`.mdf2`/`.mesh`/`.tex` formats, GPU thumbnail renderer |
+| `converter-cs/App` | The WPF window (`Wardrobe-Converter.exe`) |
+| `converter-cs/Cli` | Command-line runner for testing (`co-cli.exe`) |
 
 ### Libraries
 
@@ -75,6 +70,13 @@ The program is created at `converter-cs/App/bin/Release/net48/Wardrobe-Converter
 - **Kiyushia**, whose [Custom Outfit System](https://www.nexusmods.com/residentevilrequiem/mods/623) for Resident Evil Requiem showed this idea works on the RE Engine.
 
 This project doesn't include or unlock any paid content. Resident Evil is a trademark of Capcom; this is an unofficial fan project.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Committers, reviewers and approvers:** [felipevfreitas](https://github.com/felipevfreitas)
+- **Privacy policy:** This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
 ## License
 

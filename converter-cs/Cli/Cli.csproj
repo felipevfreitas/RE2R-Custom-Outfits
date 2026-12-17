@@ -5,4 +5,8 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>co-cli</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Lib\WardrobeConverter.Core.csproj" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
 </Project>

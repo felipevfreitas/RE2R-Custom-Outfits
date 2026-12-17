@@ -5,6 +5,7 @@
 !/README.md
 !/LICENSE
 !/converter-cs/
+!/.github/
 
 # build output
 bin/

@@ -12,6 +12,24 @@ namespace CustomOutfits
         [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
         private static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, ref Guid riid, out IShellItem item);
 
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern int SHParseDisplayName(string name, IntPtr pbc, out IntPtr pidl, uint sfgaoIn, out uint sfgaoOut);
+
+        [DllImport("shell32.dll")]
+        private static extern int SHOpenFolderAndSelectItems(IntPtr pidlFolder, uint cidl, IntPtr apidl, uint dwFlags);
+
+        [DllImport("shell32.dll")]
+        private static extern void ILFree(IntPtr pidl);
+
+        public static void ShowInExplorer(string filePath)
+        {
+            if (string.IsNullOrEmpty(filePath)) return;
+            int hr = SHParseDisplayName(System.IO.Path.GetFullPath(filePath), IntPtr.Zero, out IntPtr pidl, 0, out _);
+            if (hr != 0 || pidl == IntPtr.Zero) return;
+            try { SHOpenFolderAndSelectItems(pidl, 0, IntPtr.Zero, 0); }
+            finally { ILFree(pidl); }
+        }
+
         public static string Pick(Window owner, string title, string initialFolder = null)
         {
             IFileOpenDialog dialog = null;

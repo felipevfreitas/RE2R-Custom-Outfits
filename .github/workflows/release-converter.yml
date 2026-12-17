@@ -1,0 +1,62 @@
+name: Build Wardrobe Converter
+
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+    paths:
+      - 'converter-cs/**'
+      - '.github/workflows/release-converter.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build CLI
+        shell: pwsh
+        run: |
+          dotnet build converter-cs/Cli/Cli.csproj -c Release --no-incremental
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Build App and Package ZIP
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File converter-cs/release.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Verify Package Layout
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead('converter-cs/bin/release/Wardrobe-Converter.zip')
+          try {
+            $names = $zip.Entries | ForEach-Object { $_.FullName }
+            if ($names -notcontains 'Wardrobe-Converter.exe') { throw 'Missing exe' }
+            if ($names -notcontains 'Wardrobe-Converter.exe.config') { throw 'Missing config' }
+            if ($names -notcontains 'lib/WardrobeConverter.Core.dll') { throw 'Missing Core DLL' }
+            if (-not ($names | Where-Object { $_ -like 'assets/covers/*.jpg' })) { throw 'Missing covers' }
+            if (-not ($names | Where-Object { $_ -like 'assets/poses/*.json' })) { throw 'Missing poses' }
+            if ($names | Where-Object { $_ -match '\.(pdb|xml)$' }) { throw 'Unexpected pdb/xml in zip' }
+          } finally { $zip.Dispose() }
+
+      # Once SignPath Foundation is approved, unsigned binaries in converter-cs/bin/release/files/
+      # (Wardrobe-Converter.exe and lib/WardrobeConverter.Core.dll) can be submitted here via
+      # signpath/github-action-submit-signing-request before creating the GitHub Release.
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wardrobe-Converter
+          path: converter-cs/bin/release/Wardrobe-Converter.zip
+          if-no-files-found: error

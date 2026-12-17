@@ -2,7 +2,6 @@
 // The heavy work (opening the mod, reading the pak, creating the zip) runs in Task.Run so the window doesn't freeze.
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -657,9 +656,11 @@ namespace CustomOutfits
 
         private static System.Windows.Media.Imaging.BitmapSource Cover(string game, bool grey)
         {
+            string file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "covers", game + ".jpg");
+            if (!File.Exists(file)) return null;
             var b = new System.Windows.Media.Imaging.BitmapImage();
             b.BeginInit();
-            b.UriSource = new Uri("pack://application:,,,/Assets/covers/" + game + ".jpg");
+            b.UriSource = new Uri(file, UriKind.Absolute);
             b.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
             b.EndInit();
             b.Freeze();
@@ -1520,11 +1521,7 @@ namespace CustomOutfits
         private void ShowFile_Click(object sender, RoutedEventArgs e)
         {
             string first = _lastOutputs.FirstOrDefault(File.Exists);
-            if (first != null)
-            {
-                string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-                Process.Start(explorer, "/select,\"" + first + "\"");
-            }
+            if (first != null) FolderPicker.ShowInExplorer(first);
         }
 
         private void Another_Click(object sender, RoutedEventArgs e) => Show(_items.Count > 0 ? PlanView : EmptyView);

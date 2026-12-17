@@ -1,5 +1,5 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
-  <!-- Wardrobe Converter (RE2 and RE3): WPF program (.NET Framework 4.8, included in Windows 10/11).
+  <!-- Wardrobe Converter: WPF program (.NET Framework 4.8, included in Windows 10/11).
        The libraries stay next to the .exe (..\release.ps1 moves them to lib\, see App.config).
        No single file: Defender's machine learning deleted the Costura.Fody one as Wacatac.B!ml. -->
   <Import Project="..\Common.props" />
@@ -7,21 +7,22 @@
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
     <AssemblyName>Wardrobe-Converter</AssemblyName>
-    <Product>Wardrobe Converter</Product>
     <AssemblyTitle>Wardrobe Converter</AssemblyTitle>
-    <Version>2.4.4</Version>
     <Description>Converts skin mods for the Resident Evil 2, 3 and 4 remakes so they no longer replace the original outfits.</Description>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <DebugType>none</DebugType>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- program logo (shirt) - .exe icon -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
-    <!-- window icon and logo; logo-source.png is only the original, not built into the .exe -->
+    <ProjectReference Include="..\Lib\WardrobeConverter.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- window icon and logo; covers and logo-source are outside the .exe -->
     <Resource Include="Assets\app.ico" />
     <Resource Include="Assets\logo.png" />
-    <!-- covers of the game picker (400x600 JPG) -->
-    <Resource Include="Assets\covers\*.jpg" />
+    <!-- covers of the game picker (400x600 JPG): copied to assets/covers/ next to the executable -->
+    <Content Include="Assets\covers\*.jpg" CopyToOutputDirectory="PreserveNewest" Link="assets\covers\%(Filename)%(Extension)" />
     <None Remove="Assets\logo-source.png" />
   </ItemGroup>
 </Project>

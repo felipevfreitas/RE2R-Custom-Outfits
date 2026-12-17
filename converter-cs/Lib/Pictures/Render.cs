@@ -50,16 +50,23 @@ namespace CustomOutfits
         private static readonly string[] ColorTypes = { "BaseMetalMap", "BaseShiftMap", "BaseMap" };
         private static readonly Dictionary<string, Dictionary<string, double[]>> PoseCache = new Dictionary<string, Dictionary<string, double[]>>();
 
+        private static string ReadPoseText(string key)
+        {
+            string name = Resource(key);
+            string file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "poses", name + ".json");
+            if (File.Exists(file)) return File.ReadAllText(file);
+            using (var s = typeof(OutfitRender).Assembly.GetManifestResourceStream("pose." + name))
+                return s != null ? new StreamReader(s).ReadToEnd() : null;
+        }
+
         // ------------------------------------------------------------------ poses
-        /// <summary>The thumbnail pose of a character (embedded Lib/Poses/<character>.json), or null.</summary>
+        /// <summary>The thumbnail pose of a character (assets/poses/<character>.json), or null.</summary>
         public static Dictionary<string, double[]> Pose(string character)
         {
             lock (PoseCache)
             {
                 if (PoseCache.TryGetValue(character, out var p)) return p;
-                string text = null;
-                using (var s = typeof(OutfitRender).Assembly.GetManifestResourceStream("pose." + Resource(character)))
-                    if (s != null) using (var r = new StreamReader(s)) text = r.ReadToEnd();
+                string text = ReadPoseText(character);
                 if (text != null) p = PoseFromJson(text);
                 PoseCache[character] = p;
                 return p;
@@ -111,15 +118,13 @@ namespace CustomOutfits
         /// <summary>How many poses a character has.</summary>
         public static int PoseCount(string character) { int n = 0; while (n < 9 && PoseKey(character, n) != null) n++; return n; }
 
-        /// <summary>The menu-picture camera of a character (embedded Lib/Poses/&lt;character&gt;_camera.json, exported from
+        /// <summary>The menu-picture camera of a character (assets/poses/&lt;character&gt;_camera.json, exported from
         /// Blender: "matrix" 4x4 row-major in game axes, "fov_y"), or null: automatic framing. Square pictures keep the
         /// vertical field of view (head to thighs, as framed in Blender).</summary>
         public static bool Camera(string character, out double[] matrix, out double fovY)
         {
             matrix = null; fovY = 0;
-            string text = null;
-            using (var s = typeof(OutfitRender).Assembly.GetManifestResourceStream("pose." + Resource(character + "_camera")))
-                if (s != null) using (var r = new StreamReader(s)) text = r.ReadToEnd();
+            string text = ReadPoseText(character + "_camera");
             if (text == null) return false;
             double Num(string x) => double.Parse(x.Trim(), System.Globalization.CultureInfo.InvariantCulture);
             var m = Regex.Match(text, "\"matrix\"\\s*:\\s*\\[([^\\]]*)\\]");
